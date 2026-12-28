@@ -12,8 +12,8 @@ Everything here is free. Do it once; after that, a new version is two minutes.
    folder (the `docs` folder too), then **Commit changes**.
 5. **Turn the website on:** repository **Settings > Pages**. Under "Branch" pick **main** and the **/docs** folder,
    **Save**. In a minute or two the site is live at `https://yourname.github.io/spud/`.
-6. **Make the first release:** repository page > **Releases** (right side) > **Create a new release**. Tag: `v194`
-   (the build number). Drag in **SPUD-public-v194.zip**. **Publish release**. The installer always takes the newest
+6. **Make the first release:** repository page > **Releases** (right side) > **Create a new release**. Tag: `v195`
+   (the build number). Drag in **SPUD-public-v195.zip**. **Publish release**. The installer always takes the newest
    release.
 
 ## Each new version

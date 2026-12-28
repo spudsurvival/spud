@@ -45,6 +45,8 @@ don't read it all. Search it.
 
 Background downloads: Get more runs kits with `spud.py --bg-packs "Title|Title"` (detached, no keyboard), state in ~/.spud/background/state.json, log in log.txt. Kits that ask questions (languages, AI kit) never run there. ~/.spud/packs-done.json holds each pack's kit fingerprint from its last good run: a changed kit shows [new!].
 
+Programs from other SPUDs: get_from runs code_gate() before taking any CODE_KEYS item (SPUD itself, kits, program files). Modes in config peer_code: ask (default, typed YES), family (peers that answer /get/prove with this family key's HMAC update freely), off (typed I UNDERSTAND to set). Sync always runs this SPUD's own code, never the peer's.
+
 Split SPUD drives (fresh sticks/SSDs): big folders are links to /srv/spud-share, the drive's exFAT part, which only resolves while THAT drive runs. Reading or planting such a drive from another SPUD must open its exFAT part (drive_share_of) and go through drive_rel / drive_view, or everything big looks missing (or looks like this computer's own share).
 
 Radio cable lessons (learned the hard way on a real Tab A9 and Baofeng UV-5R):

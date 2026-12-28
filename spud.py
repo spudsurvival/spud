@@ -7161,6 +7161,8 @@ class SpudNet:
                 if not os.path.exists(f): return self.send(h, "echo 'This SPUD has no spud-diet-setup.sh: update it first.'", "text/plain", 404)
                 base = f"http://{h.connection.getsockname()[0]}" + ("" if self.port == 80 else f":{self.port}")
                 return self.send(h, open(f).read().replace("__SPUD_BASE__", base), "text/x-shellscript; charset=utf-8")
+            if path == "/get/prove":                               # "do you hold my family's key?" (no key given away)
+                return self.send(h, json.dumps(peer_proof(urllib.parse.parse_qs(urllib.parse.urlsplit(h.path).query).get("n", [""])[0])), "application/json")
             if path == "/get/hello":                               # instant "yes, I'm a SPUD" for searches
                 j = dict(node_status(), spud=1, version=file_version(os.path.join(HERE, "spud.py")) or SPUD_VERSION,
                          ready=bool(_SHARE["man"]), running=SPUD_VERSION)
@@ -11090,6 +11092,9 @@ def serve_drive(port):
         def log_message(self, *a): pass
         def do_GET(self):
             path = urllib.parse.unquote(self.path.split("?")[0])
+            if path == "/get/prove":
+                b = json.dumps(peer_proof(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("n", [""])[0])).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
             if path == "/get/hello":
                 b = json.dumps({"spud": 1, "version": ver, "drive": 1}).encode()
                 self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
@@ -11151,6 +11156,67 @@ def sync_line(pre):
            ([f"{len(upd)} update{'s' if len(upd) != 1 else ''} ({human(sum(upd))})"] if upd else []) + \
            ([f"{len(new)} thing{'s' if len(new) != 1 else ''} you don't have ({human(sum(new))})"] if new else [])
     return ", ".join(bits) if bits else "nothing new for this SPUD"
+
+
+# Programs from another SPUD (anything that runs, not books or maps): what this SPUD lets in, and how it asks.
+#   ask    (default) every program update from another SPUD needs a typed YES, saying whether it's family
+#   family SPUDs that prove they hold this family's key update freely; anything else needs a typed YES
+#   off    no checks (only for people who know what they're doing; switching it on takes a typed phrase)
+CODE_KEYS = {"core", "conf", "pylib", "python", "kiwix", "voice", "engine", "mapkit", "debs", "takeaway"}
+PEER_CODE_MODES = {"ask": "Ask me every time (type YES)",
+                   "family": "My family's SPUDs without asking; any other SPUD asks (type YES)",
+                   "off": "Never ask (not safe on shared Wi-Fi)"}
+
+
+def is_code_item(it):
+    return it.get("key") in CODE_KEYS or it.get("group") == "Programs"
+
+
+def peer_code_mode():
+    m = load_conf().get("peer_code") or "ask"
+    return m if m in PEER_CODE_MODES else "ask"
+
+
+def peer_proof(nonce_hex):
+    """Answer to /get/prove: proof that this SPUD holds its family key, without giving the key away."""
+    import hmac, hashlib
+    k = family_key()
+    if not k or not re.fullmatch(r"[0-9a-f]{16,64}", nonce_hex or ""): return {"fam": "", "mac": ""}
+    return {"fam": family_tag(k), "mac": hmac.new(k, b"spud-peer:" + bytes.fromhex(nonce_hex), hashlib.sha256).hexdigest()}
+
+
+def peer_is_family(base):
+    """Does the SPUD at base hold THIS SPUD's family key? Asked fresh each time (a random question it can't replay)."""
+    import hmac, hashlib, secrets
+    k = family_key()
+    if not k: return False
+    n = secrets.token_hex(16)
+    try:
+        with urllib.request.urlopen(base.rstrip("/") + "/get/prove?n=" + n, timeout=8) as r: j = json.load(r)
+    except Exception: return False
+    want = hmac.new(k, b"spud-peer:" + bytes.fromhex(n), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, str(j.get("mac") or ""))
+
+
+def code_gate(base, code_items):
+    """True if programs may come from the SPUD at base. Never blocks for good: a typed YES always lets them in."""
+    if not code_items: return True
+    mode = peer_code_mode()
+    if mode == "off": return True
+    fam = peer_is_family(base)
+    if mode == "family" and fam:
+        print("\n  Programs come from a SPUD in your family (checked with your family key): OK.", flush=True)
+        return True
+    print("\n" + "!" * 70)
+    print("  PROGRAMS FROM ANOTHER SPUD")
+    print("  These run on this device:  " + ", ".join(it["label"].split(" (")[0] for it in code_items))
+    print("  That SPUD " + ("IS in your family (it proved it has your family key)." if fam else
+                            "is NOT in your family (it couldn't prove it has your family key)."))
+    print("  Only take programs from SPUDs you know. On shared Wi-Fi, anyone can pretend to be a SPUD.")
+    print("  (Books, maps and archives aren't programs: they come either way.)")
+    print("!" * 70)
+    a = input("  Type YES to take the programs too, or Enter to skip them: ").strip()
+    return a == "YES"
 
 
 def get_from(base, only=None):
@@ -11284,6 +11350,11 @@ def get_from(base, only=None):
             if "link" not in f and not f["rel"].startswith(("/", "..")) and os.path.isfile(p):
                 try: os.remove(p)
                 except OSError as e: print(f"  couldn't remove {f['rel']}: {e}")
+    code = [it for it in items if it["pick"] and is_code_item(it)]
+    if code and not code_gate(base, code):
+        for it in code: it["pick"] = False
+        print("  Skipping the programs. Everything else carries on.", flush=True)
+        if only and not any(it["pick"] for it in items): return 1
     done, t0, fails = 0, time.time(), 0
     picked = [it for it in items if it["pick"]]
     if IS_ANDROID:                      # keep Android from sleeping the Wi-Fi mid-download
@@ -11473,7 +11544,16 @@ PASSING THINGS ON
 Every warning and check-in carries a hop limit (8 SPUD-to-SPUD steps) and an expiry (warnings 6 hours,
 check-ins 3 days). Each SPUD keeps them and hands them to every SPUD it meets that hasn't got them yet,
 over Wi-Fi, Bluetooth nodes or a cable, retrying every few seconds. The sender sees how far it's got:
-"reached 3 other SPUDs". A SPUD that carried a warning out of range passes it on when it meets others."""
+"reached 3 other SPUDs". A SPUD that carried a warning out of range passes it on when it meets others.
+
+PROGRAMS FROM OTHER SPUDS
+Books, maps and archives pass freely between SPUDs. PROGRAMS (SPUD itself, its kits, program files) are different:
+they run on your device, and on shared Wi-Fi anyone can pretend to be a SPUD. So by default SPUD asks you to type
+YES before taking programs from another SPUD, and tells you whether that SPUD proved it holds your family key.
+Tools > Network and family key > Programs from other SPUDs:
+  A  ask every time (the default)
+  B  your family's SPUDs update freely; any other SPUD asks
+  N  never ask (takes a typed I UNDERSTAND; not safe on shared Wi-Fi)"""
 
 
 NODE_ID_FILE = os.path.join(DATA, "node-id")         # Plant never copies this: every SPUD keeps its own
@@ -12604,7 +12684,7 @@ def nearby_spud(sweep=True):
 
 # ---------------------------------------------------------------- UI
 # ---------------------------------------------------------------- Tools (T): the jobs that used to need the terminal
-SPUD_VERSION = "2026-12-22.194"        # date.build: bump with every release (updates compare it)
+SPUD_VERSION = "2026-12-22.195"        # date.build: bump with every release (updates compare it)
 BOOK_TYPES = {".epub": "EPUB", ".mobi": "KINDLE", ".azw": "KINDLE", ".azw3": "KINDLE", ".prc": "KINDLE", ".pdf": "PDF", ".txt": "TEXT", ".html": "WEB PAGE", ".htm": "WEB PAGE", ".docx": "WORD"}
 INBOX_DIRS = [os.path.join(HOME, "Downloads"), os.path.join(HOME, "Desktop")]
 if IS_ANDROID:            # where Android's browser saves: the phone's own Download folder (Termux reaches it through ~/storage)
@@ -14890,13 +14970,7 @@ class UI:
 
     def refill(self, base):
         os.environ["SPUD_RUNNING"] = "1"
-        prog = os.path.abspath(__file__)
-        try:            # use the other SPUD's own (maybe newer) sync code, like a fresh laptop does; ours if that fails
-            got = os.path.join(DATA, "spud-get.py")
-            urllib.request.urlretrieve(("" if "://" in base else "http://") + base.rstrip("/") + "/get/f/spud.py", got)
-            compile(open(got, "rb").read(), got, "exec"); prog = got
-        except Exception:
-            pass
+        prog = os.path.abspath(__file__)      # always this SPUD's own sync code, never the other SPUD's
         self.run_outside("Sync with the SPUD nearby", [sys.executable, prog, "--get-from", base])
         os.environ.pop("SPUD_RUNNING", None)
         self.status = "Refilled from the SPUD nearby. Restart SPUD to open any new archives."
@@ -17271,6 +17345,7 @@ class UI:
                      ("k", "", "  Join another SPUD's family  (type the code it shows)"),
                      ("x", "", "  Make a new family key  (a stick was lost)"),
                      ("?", "", "  How this works"),
+                     ("pc", "", "  Programs from other SPUDs:  " + PEER_CODE_MODES[peer_code_mode()]),
                      ("name", "", f"  Name this SPUD  (now: {me['name']})  - shows on the Network list, warnings and check-ins")]
             r = self.choose(T, rows, "Up/Down select   Enter pick   Esc back   (refreshes when you come back)", st)
             if not r: return
@@ -17305,6 +17380,19 @@ class UI:
                              "key to sticks you plant from now on.")
             elif r[0] == "?":
                 self.say(T, FAMILY_HELP)
+            elif r[0] == "pc":
+                k = self.say(T, "When another SPUD offers PROGRAMS (SPUD itself, its kits, program files) - not books or maps:\n\n"
+                             "A  " + PEER_CODE_MODES["ask"] + "   (the default)\n"
+                             "B  " + PEER_CODE_MODES["family"] + "\n"
+                             "N  " + PEER_CODE_MODES["off"] + "\n\n"
+                             "Now: " + PEER_CODE_MODES[peer_code_mode()], "abn")
+                new_ = {"a": "ask", "b": "family", "n": "off"}.get(k)
+                if new_ == "off" and (self.ask_text(T, "With this off, ANY device on the same Wi-Fi that calls itself a SPUD can put "
+                                                    "programs on this one. Type  I UNDERSTAND  to switch checks off:", "") or "").strip().upper() != "I UNDERSTAND":
+                    continue
+                if new_:
+                    c = load_conf(); c["peer_code"] = new_; save_conf(c); self.conf["peer_code"] = new_
+                    self.status = "Programs from other SPUDs: " + PEER_CODE_MODES[new_]
             elif r[0] == "name":
                 v = self.ask_text(T, "Name (like: Sam's tablet, North camp, Base camp):", me["name"])
                 if v and v.strip():
