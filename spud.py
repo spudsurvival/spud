@@ -30,8 +30,11 @@ DATA = os.path.join(HOME, ".spud")
 PDF_DB = os.path.join(DATA, "pdf.db")
 CONF = os.path.join(DATA, "config.json")
 STORE_MNT = "/srv/spud-store"      # a partition of this computer's own drive, borrowed for big files (never erased)
-try: STORE = json.load(open(CONF)).get("store") or ""
-except Exception: STORE = ""
+try: STORE = json.load(open(CONF)).get("store", None)
+except Exception: STORE = None
+if STORE is None:     # settings lost the line (older SPUDs could drop it), but the borrowed drive is set up: use it
+    STORE = os.path.join(STORE_MNT, "SPUD-storage") if os.path.isdir(os.path.join(STORE_MNT, "SPUD-storage")) else ""
+STORE = STORE or ""
 if STORE and os.path.isdir(os.path.join(STORE, "zim")) and \
         os.path.realpath(os.path.join(STORE, "zim")) not in {os.path.realpath(d) for d in ZIM_DIRS}:
     ZIM_DIRS.append(os.path.join(STORE, "zim"))     # (not twice when ~/zim itself now lives there: "all the big stuff")
@@ -916,6 +919,9 @@ def load_conf():
     return c if isinstance(c, dict) else {}
 
 def save_conf(c):
+    if "store" not in c:                      # a copy loaded before room was borrowed must not drop the borrowed drive
+        d = load_conf()
+        if d.get("store"): c = dict(c, store=d["store"])
     save_json(CONF, c)
 
 def _no_text_file(): return PDF_DB + ".notext.json"
@@ -10080,6 +10086,9 @@ case "$FS" in
   *) echo "!! $PART is $FS - SPUD can't use that."; exit 1 ;;
 esac
 mkdir -p "$M"
+if [ "$(findmnt -no SOURCE "$M" 2>/dev/null)" = "$PART" ]; then
+  echo "==> $PART is already open at $M: keeping it as it is"
+else
 mountpoint -q "$M" && umount "$M" 2>/dev/null
 for m in $(lsblk -no MOUNTPOINTS "$PART"); do umount "$m" 2>/dev/null; done
 if ! mount -t "$T" -o "${O%%,nofail*}" "$PART" "$M"; then
@@ -10088,6 +10097,7 @@ if ! mount -t "$T" -o "${O%%,nofail*}" "$PART" "$M"; then
   [ "$FS" = ntfs ] && echo "   Windows probably left it 'hibernated' (Fast Startup). Start Windows, then hold Shift" \
                           "and click Shut down. Or, in Windows: Control Panel > Power Options > turn off Fast Startup."
   echo "Nothing was changed."; exit 1
+fi
 fi
 touch "$M/.spud-write-test" 2>/dev/null && rm -f "$M/.spud-write-test" || { umount "$M"; echo "!! It opened read-only. Nothing was changed."; exit 1; }
 mkdir -p "$M/SPUD-storage/zim" && chown -R "$U": "$M/SPUD-storage" 2>/dev/null
@@ -12594,7 +12604,7 @@ def nearby_spud(sweep=True):
 
 # ---------------------------------------------------------------- UI
 # ---------------------------------------------------------------- Tools (T): the jobs that used to need the terminal
-SPUD_VERSION = "2026-12-22.191"        # date.build: bump with every release (updates compare it)
+SPUD_VERSION = "2026-12-22.192"        # date.build: bump with every release (updates compare it)
 BOOK_TYPES = {".epub": "EPUB", ".mobi": "KINDLE", ".azw": "KINDLE", ".azw3": "KINDLE", ".prc": "KINDLE", ".pdf": "PDF", ".txt": "TEXT", ".html": "WEB PAGE", ".htm": "WEB PAGE", ".docx": "WORD"}
 INBOX_DIRS = [os.path.join(HOME, "Downloads"), os.path.join(HOME, "Desktop")]
 if IS_ANDROID:            # where Android's browser saves: the phone's own Download folder (Termux reaches it through ~/storage)
@@ -14604,7 +14614,8 @@ class UI:
             if k == "b": self.store_big()
             elif k == "m": self.store_move()
             elif k == "f":
-                c = load_conf(); c.pop("store", None); save_conf(c)
+                c = load_conf(); c["store"] = ""; save_conf(c); globals()["STORE"] = ""
+                self.conf["store"] = ""
                 self.say(T, "SPUD won't use it any more (from the next start).\nThe files on that drive were left alone.")
             return
         self.busy(T, "Looking at this computer's drives...")
@@ -14637,7 +14648,7 @@ class UI:
         rc = self.run_outside("Borrowing room on this computer's drive", ["sudo", "bash", run, part["path"], os.environ.get("USER") or os.path.basename(HOME)])
         store = os.path.join(STORE_MNT, "SPUD-storage")
         if rc == 0 and os.path.isdir(store):
-            c = load_conf(); c["store"] = store; save_conf(c)
+            c = load_conf(); c["store"] = store; save_conf(c); self.conf["store"] = store
             globals()["STORE"] = store
             if os.path.join(store, "zim") not in ZIM_DIRS: ZIM_DIRS.append(os.path.join(store, "zim"))
             k = self.say(T, f"Done: {human(shutil.disk_usage(store).free)} of room on this computer's drive.\n\n"
