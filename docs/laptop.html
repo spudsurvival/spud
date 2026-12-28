@@ -1,0 +1,38 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="spud.png"><link rel="stylesheet" href="style.css"><title>Make an old laptop into a SPUD</title></head><body><main>
+<header class="top"><a href="index.html"><img src="spud.png" alt="SPUD the potato"></a><div><b>SPUD</b><span>Survival Pocket Universal Database</span></div></header><nav class="crumb"><a href="index.html">&larr; Start</a></nav>
+<h1>&#128187; Make an old laptop into a SPUD</h1>
+<p class="lead">About an hour. SPUD runs on Linux, a free system that's kind to old laptops. You'll put Linux on the laptop, then paste one line.</p>
+<div class="note"><b>This erases the laptop.</b> Copy off any photos or files you want to keep first. Use a laptop you don't need for anything else.</div>
+<p><b>You need:</b> an old laptop (4 GB of memory or more, from about 2012 on), a USB stick of 8 GB or more (it gets wiped), Wi-Fi, and another computer to make the stick.</p>
+<ol class="steps">
+<li><b class="t">Download Pop!_OS</b>
+On any computer, go to <a href="https://pop.system76.com">pop.system76.com</a> and download it (it's free). If the laptop has an NVIDIA graphics card, pick the NVIDIA version.
+<span style="color:var(--dim)">(Ubuntu, from <a href="https://ubuntu.com/download/desktop">ubuntu.com</a>, works too.)</span></li>
+<li><b class="t">Make the USB stick</b>
+Get <a href="https://etcher.balena.io">balenaEtcher</a> (free, for Windows and Mac). Open it: <b>Flash from file</b> (the file you just downloaded),
+<b>Select target</b> (your USB stick), <b>Flash</b>. Wait for it to finish.</li>
+<li><b class="t">Start the old laptop from the stick</b>
+Plug the stick in. Turn the laptop on and tap the boot-menu key over and over as soon as it powers up. Pick the USB stick.
+<div class="note" style="margin-bottom:0">Common keys: <b>Dell, Lenovo, Acer, Toshiba</b> F12 &middot; <b>HP</b> Esc then F9 &middot; <b>ASUS</b> Esc or F8 &middot;
+<b>MSI</b> F11 &middot; <b>Mac</b> hold Option. Missed it? Restart and try again.</div></li>
+<li><b class="t">Install Linux</b>
+Follow the installer. Pick your language and keyboard, choose <b>Clean install</b> (erases the laptop), make a username and password (remember it!).
+Restart when it says, and pull the stick out.</li>
+<li><b class="t">Paste the SPUD line</b>
+Connect to Wi-Fi. Open the <b>Terminal</b> (press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd>, or search for "Terminal"). Copy this line, paste it in
+(<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd>) and press Enter:
+<div class="code"><code>curl -fsSL https://spudsurvival.github.io/spud/install.sh | sh</code><button>Copy</button></div>
+When it asks for your password, type it (nothing shows while you type: that's normal) and press Enter.</li>
+<li><b class="t">Fill it up while you have internet</b>
+SPUD opens a green screen. Press <b>G</b> (Get more), then <b>Fill the gaps</b>. Then add Wikipedia, maps of your area and a small AI if there's room.
+Leave it plugged in overnight for the big ones.</li>
+<li><b class="t">Add the AI (optional, but good)</b>
+In <b>Get more</b>, pick <b>AI engine and small models</b>. It looks at your laptop (memory, graphics card) and recommends the right models: press Enter. Then <b>T</b> (Tools) &gt; <b>Tune this potato</b> finds the fastest settings, once. After that, press <b>A</b> and ask anything: it answers from your library, offline.</li>
+</ol>
+<h2>What it can do next</h2>
+<ul><li><b>SpudNet:</b> press <b>W</b> and the laptop makes its own Wi-Fi. Every phone nearby gets the library, maps and a message board in their browser.</li>
+<li><b>Copy itself:</b> <b>Plant</b> puts a complete SPUD on a USB stick for a friend: it boots on almost any computer.</li></ul>
+<details><summary>Can I keep Windows?</summary><p>Yes, but it's fiddlier: the installer can put Linux beside Windows if there's room. For a first SPUD, a spare laptop wiped clean is much simpler.</p></details>
+<details><summary>The laptop won't start from the stick</summary><p>Try the other boot keys above, or go into the setup screen (often F2 or Del) and turn off "Secure Boot", then try again.</p></details>
+<details><summary>My laptop is really old or slow</summary><p>4 GB of memory is enough: SPUD was built on potatoes. Skip the AI and it runs on almost anything 64-bit.</p></details>
+<footer>SPUD is free and open source (GPL v3). No account, no ads, never phones home. <a href="https://github.com/spudsurvival/spud">The code on GitHub</a> &middot; <a href="faq.html">Questions</a></footer></main><script src="copy.js"></script></body></html>

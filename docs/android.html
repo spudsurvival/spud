@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="spud.png"><link rel="stylesheet" href="style.css"><title>Put SPUD on an Android phone or tablet</title></head><body><main>
+<header class="top"><a href="index.html"><img src="spud.png" alt="SPUD the potato"></a><div><b>SPUD</b><span>Survival Pocket Universal Database</span></div></header><nav class="crumb"><a href="index.html">&larr; Start</a></nav>
+<h1>&#128241; SPUD on an Android phone or tablet</h1>
+<p class="lead">About 15 minutes, while you have Wi-Fi. You'll copy and paste one line. That's the only "techy" bit, and it's easy.</p>
+<div class="note">Works on most Android phones and tablets from about 2017 on (Android 7 or newer), with at least 2 GB of free space.
+Old phones are great for this: it'll be your survival library, not your daily phone.</div>
+<ol class="steps">
+<li><b class="t">Get the Termux app from F-Droid</b>
+Termux is a free app SPUD runs inside. On the phone, open <a href="https://f-droid.org/packages/com.termux/">f-droid.org/packages/com.termux</a>
+and tap <b>Download APK</b> (scroll down a little). Open the download and install it. If Android asks to "allow installs from this source", say yes.
+<div class="note" style="margin-bottom:0">Don't use the Play Store version: it's older and SPUD may not install there.</div></li>
+<li><b class="t">Open Termux and paste this line</b>
+Tap <b>Copy</b>, open Termux, press and hold on the black screen, tap <b>Paste</b>, then press <b>Enter</b> (&#8629;) on the keyboard.
+<div class="code"><code>curl -fsSL https://spudsurvival.github.io/spud/install.sh | sh</code><button>Copy</button></div>
+Then wait. It downloads what it needs: a few minutes, with words scrolling past. That's normal.</li>
+<li><b class="t">Tap ALLOW</b>
+Android asks to let Termux use your files. Tap <b>Allow</b>. (That's where your books and maps will live.)</li>
+<li><b class="t">Start SPUD</b>
+When it says it's ready, type <kbd>spud</kbd> and press Enter. The green screen opens. Tap the letters in the menu to move around.</li>
+<li><b class="t">Fill it up while you have internet</b>
+In SPUD, tap <b>[G] Get more</b>, then <b>Fill the gaps</b>. That gets first aid, survival manuals and the essentials.
+Add maps, Wikipedia, languages and more from the same list if there's room. Leave it plugged in: big downloads take a while.</li>
+<li><b class="t">Want the AI too? (optional)</b>
+In <b>Get more</b>, pick <b>AI engine and small models</b>. It checks how much memory your phone has and recommends the right "brain": just press Enter. Then in SPUD, tap <b>[A] Ask SPUD</b> and ask in plain words. It answers from your library, with no internet.</li>
+</ol>
+<h2>Using it</h2>
+<ul>
+<li><b>On its own:</b> open Termux, type <kbd>spud</kbd>.</li>
+<li><b>Share it with everyone around you:</b> type <kbd>spud-node</kbd>, then turn on the phone's hotspot. Anyone who joins opens
+<b>spudnet.net</b> in their browser and gets the library, maps and message board.</li>
+<li><b>No typing:</b> SPUD can add home-screen buttons (it explains how at the end of setup).</li>
+</ul>
+<details><summary>It says "couldn't install Python" or stops with an error</summary>
+<p>Check the Wi-Fi and paste the line again: it carries on where it stopped. If Termux itself says its servers can't be reached,
+type <kbd>termux-change-repo</kbd>, pick any mirror, then paste the line again.</p></details>
+<details><summary>Is this safe?</summary>
+<p>Termux and SPUD are both free and open source: anyone can read exactly what they do. SPUD never sends anything anywhere and has no
+account. It doesn't touch your photos, contacts or other apps.</p></details>
+<footer>SPUD is free and open source (GPL v3). No account, no ads, never phones home. <a href="https://github.com/spudsurvival/spud">The code on GitHub</a> &middot; <a href="faq.html">Questions</a></footer></main><script src="copy.js"></script></body></html>
