@@ -6,16 +6,23 @@ REPO="spudsurvival/spud"
 set -u
 say() { printf '%s\n' "$*"; }
 die() { say ""; say "!! $*"; exit 1; }
+main() {      # (all in one function: run only once the whole script has arrived, since "curl | sh" streams it)
 say "==== Installing SPUD: the potato with a purpose ===="
 
 ANDROID=no
 case "${PREFIX:-}" in *com.termux*) ANDROID=yes ;; esac
 
 if [ "$ANDROID" = yes ]; then
-  say "This is an Android device (Termux). Getting the basics: a few minutes the first time..."
-  pkg update -y >/dev/null 2>&1
-  pkg install -y python curl unzip termux-api >/dev/null 2>&1 || pkg install -y python curl unzip >/dev/null 2>&1 \
+  say "This is an Android device (Termux). Getting the basics: 5 to 15 minutes the first time, longer on slow Wi-Fi."
+  say "Lots of text scrolls past: that's normal. Leave the screen on and wait for SPUD's next message."
+  say ""
+  # never stop to ask (a fresh Termux can ask about its settings files mid-update, and nobody would see it)
+  O="-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+  export DEBIAN_FRONTEND=noninteractive
+  pkg update $O </dev/null || say "(the update had a hiccup: carrying on)"
+  pkg install $O python curl unzip termux-api </dev/null || pkg install $O python curl unzip </dev/null \
     || die "Couldn't install Python. Check the internet, then run this line again."
+  command -v python3 >/dev/null || die "Python didn't install. Check the internet, then run this line again."
   if [ ! -d "$HOME/storage/shared" ]; then
     say ""; say "Android will ask to let Termux use your files: tap ALLOW."
     termux-setup-storage; sleep 5
@@ -47,7 +54,7 @@ SRC=$(dirname "$(find "$TMP/x" -name spud.py -type f | head -1)")
 say "Putting SPUD in place..."
 cd "$SRC" || die "Couldn't open the download."
 for f in *; do
-  case "$f" in LICENSE|README.md|CREDITS.md|*.zip) continue ;; esac
+  case "$f" in LICENSE|README.md|CREDITS.md|HOSTING.md|set-github-name.sh|docs|*.zip) continue ;; esac
   if [ -d "$f" ]; then
     mkdir -p "$HOME/$f"
     for g in "$f"/*; do                       # notes: update SPUD's own, never replace a plan someone filled in
@@ -62,7 +69,7 @@ cd "$HOME"; rm -rf "$TMP"
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$HOME/spud.py" || die "SPUD didn't arrive whole. Run the line again."
 
 if [ "$ANDROID" = yes ]; then
-  python3 "$HOME/spud.py" --android-finish
+  python3 "$HOME/spud.py" --android-finish </dev/tty
   say ""; say "Start SPUD any time by typing:  spud"
   say "Next, inside SPUD: G (Get more) downloads books, maps and more while you have internet."
 else
@@ -71,3 +78,5 @@ else
   say ""; say "Start SPUD with the Potato Launcher icon, or by typing:  python3 ~/spud.py"
   say "Next, inside SPUD: G (Get more) downloads books, maps and more while you have internet."
 fi
+}
+main "$@"

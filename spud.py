@@ -12604,7 +12604,7 @@ def nearby_spud(sweep=True):
 
 # ---------------------------------------------------------------- UI
 # ---------------------------------------------------------------- Tools (T): the jobs that used to need the terminal
-SPUD_VERSION = "2026-12-22.192"        # date.build: bump with every release (updates compare it)
+SPUD_VERSION = "2026-12-22.193"        # date.build: bump with every release (updates compare it)
 BOOK_TYPES = {".epub": "EPUB", ".mobi": "KINDLE", ".azw": "KINDLE", ".azw3": "KINDLE", ".prc": "KINDLE", ".pdf": "PDF", ".txt": "TEXT", ".html": "WEB PAGE", ".htm": "WEB PAGE", ".docx": "WORD"}
 INBOX_DIRS = [os.path.join(HOME, "Downloads"), os.path.join(HOME, "Desktop")]
 if IS_ANDROID:            # where Android's browser saves: the phone's own Download folder (Termux reaches it through ~/storage)
