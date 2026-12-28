@@ -6,7 +6,7 @@
 #               and share them from its own hotspot
 set -u
 SHELF="$HOME/spudnet-shelf"; mkdir -p "$SHELF"; fails=0
-UA="Mozilla/5.0 (X11; Linux x86_64) SPUD"
+UA="SPUD/1.0 (offline survival library; +https://spudsurvival.github.io/spud/)"
 echo "==== Android node kit ===="; echo
 # adb on THIS laptop: Tools > Tablet by cable installs these apps over USB and freezes the tablet's updates
 if ! command -v adb >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1 && [ -z "${PREFIX:-}" ]; then
@@ -99,7 +99,7 @@ libassuan libbz2 libc++ libcap-ng libcurl libevent libgcrypt libgmp libgnutls li
 liblzma libmd libmpfr libnettle libnghttp2 libnghttp3 libngtcp2 libnpth libsmartcols libssh2 libtirpc libunbound
 libunistring lsof nano ncurses ncurses-ui-libs net-tools patch pcre2 procps psmisc readline sed tar termux-am
 termux-am-socket termux-exec termux-keyring termux-licenses termux-tools unzip util-linux xxhash xz-utils zlib zstd""".split()
-ua = {"User-Agent": "Mozilla/5.0 SPUD"}
+ua = {"User-Agent": "SPUD/1.0 (offline survival library; +https://spudsurvival.github.io/spud/)"}
 def get(url): return urllib.request.urlopen(urllib.request.Request(url, headers=ua), timeout=60).read()
 try: idx = gzip.decompress(get(f"{REPO}/dists/stable/main/binary-{arch}/Packages.gz")).decode()
 except Exception: idx = get(f"{REPO}/dists/stable/main/binary-{arch}/Packages").decode()

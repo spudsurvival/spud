@@ -62,7 +62,7 @@ if [ "${1:-}" = "--signals" ]; then
     [ -f "$dst" ] && { echo "   have: $name"; continue; }
     echo "   $name"; ok=""
     for url in $urls; do
-      curl -fL --progress-bar --retry 2 -A "Mozilla/5.0 (X11; Linux x86_64) SPUD" -o "$dst.part" "$url"
+      curl -fL --progress-bar --retry 2 -A "SPUD/1.0 (offline survival library; +https://spudsurvival.github.io/spud/)" -o "$dst.part" "$url"
       if [ "$(head -c 4 "$dst.part" 2>/dev/null)" = "%PDF" ]; then mv "$dst.part" "$dst"; ok=1; echo "      got it"; break; fi
       rm -f "$dst.part"; echo "      not from $(echo "$url" | cut -d/ -f3)"
     done

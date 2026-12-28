@@ -14,7 +14,7 @@ for ch in a b c d e f g h i j k l m n o p q r s t u v w x y z 1 2 3 4 5 6 7 8 9;
   page=$(curl -fsSL --max-time 30 "https://freesvg.org/deaf-alphabet-$ch") || { echo "!! $ch: page didn't load"; fails=$((fails+1)); continue; }
   id=$(printf '%s' "$page" | grep -o '/download/[0-9]\+' | head -1 | grep -o '[0-9]\+$')
   [ -n "$id" ] || { echo "!! $ch: no download link on the page"; fails=$((fails+1)); continue; }
-  UA="Mozilla/5.0 (X11; Linux x86_64) SPUD"
+  UA="SPUD/1.0 (offline survival library; +https://spudsurvival.github.io/spud/)"
   ok=""
   # 1) the SVG itself (may arrive gzipped: --compressed unpacks it)
   if curl -fsSL --compressed -A "$UA" -e "https://freesvg.org/deaf-alphabet-$ch" --max-time 60 \

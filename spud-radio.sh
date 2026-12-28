@@ -20,7 +20,7 @@ echo
 fetch() {  # fetch URL FILE  - only keeps it if it arrived whole
   [ -s "$2" ] && { echo "   have: $(basename "$2")"; return 0; }
   echo "   $(basename "$2")"
-  if curl -fL --retry 3 -A "${FETCH_UA:-Mozilla/5.0 (X11; Linux x86_64) SPUD}" -o "$2.part" "$1"; then mv "$2.part" "$2"
+  if curl -fL --retry 3 -A "${FETCH_UA:-SPUD/1.0 (offline survival library; +https://spudsurvival.github.io/spud/)}" -o "$2.part" "$1"; then mv "$2.part" "$2"
   else rm -f "$2.part"; echo "   !! didn't download: $1"; fails=1; return 1; fi
 }
 
@@ -34,13 +34,13 @@ sf() {  # sf PATH FILE MAGIC
   real "$2" "$3" || echo "   (removing an old copy of $(basename "$2") that was really a web page)"
   [ -s "$2" ] && { echo "   have: $(basename "$2")"; return 0; }
   local before=$fails
-  # SourceForge hands anything calling itself a browser ("Mozilla...") its "download starts shortly" page; a plain
-  # download tool gets sent to the file. So say we're wget, and try named mirrors if the main way in is busy.
+  # SourceForge hands browsers its "download starts shortly" page; a plain
+  # download tool (curl, as itself) gets sent to the file. Named mirrors if the main way in is busy.
   local u m
   for u in "https://downloads.sourceforge.net/project/fldigi/$1" "https://master.dl.sourceforge.net/project/fldigi/$1?viasf=1" \
            $(for m in netcologne phoenixnap cfhcable versaweb freefr kumisystems; do echo "https://$m.dl.sourceforge.net/project/fldigi/$1?viasf=1"; done); do
     rm -f "$2.part"
-    curl -fL --progress-bar --retry 2 --connect-timeout 15 -A "Wget/1.21.4" -o "$2.part" "$u" && mv "$2.part" "$2" \
+    curl -fL --progress-bar --retry 2 --connect-timeout 15 -o "$2.part" "$u" && mv "$2.part" "$2" \
       && real "$2" "$3" && { fails=$before; echo "   got: $(basename "$2")"; return 0; }
     rm -f "$2" "$2.part"
   done
@@ -140,15 +140,40 @@ if [ -n "$w" ] && [ $on_phone = 0 ]; then
       || { echo "   !! couldn't unpack $(basename "$w")"; fails=1; }
   fi
 fi
+# The radio drivers the Program a radio page uses (laptops and tablets): CHIRP's own code from GitHub, which needs no
+# browser check. A .whl from CHIRP's site (above) takes over if someone drops one in Downloads.
+if [ ! -d "$HOME/.spud/chirp-lib/chirp" ]; then
+  echo "   CHIRP's radio drivers (for Program a radio): from CHIRP's own code on GitHub"
+  src="$CH/chirp-source.zip"
+  if curl -fL --progress-bar --speed-limit 1000 --speed-time 60 --retry 2 -o "$src.part" \
+       https://github.com/kk7ds/chirp/archive/refs/heads/master.zip && mv "$src.part" "$src"; then
+    rm -rf "$HOME/.spud/chirp-lib.new"
+    if python3 - "$src" "$HOME/.spud/chirp-lib.new" <<'PY'
+import os, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1]); out = sys.argv[2]
+for n in z.namelist():
+    top, _, rest = n.partition("/")
+    if rest.startswith("chirp/") and not n.endswith("/"):
+        p = os.path.join(out, rest); os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "wb").write(z.read(n))
+sys.exit(0 if os.path.isfile(os.path.join(out, "chirp", "drivers", "uv5r.py")) else 1)
+PY
+    then rm -rf "$HOME/.spud/chirp-lib"; mv "$HOME/.spud/chirp-lib.new" "$HOME/.spud/chirp-lib"
+         echo "github chirp master" > "$HOME/.spud/chirp-lib/.from"
+         echo "   CHIRP's radio drivers: ready (R > Program a radio)"
+    else echo "   !! CHIRP's code came down damaged: run this again later"; fails=1; fi
+  else rm -f "$src.part"; echo "   !! couldn't reach GitHub for CHIRP's radio drivers: run this again later"; fails=1; fi
+else
+  echo "   CHIRP's radio drivers: already here"
+fi
+if [ $on_phone = 1 ]; then
+  echo "   (CHIRP's desktop program is for laptops: on a tablet, Program a radio does the job with the cable)"
+else
 for f in "$DL"/[Cc]hirp-*installer.exe "$DL"/[Cc]hirp-*.app.zip; do
   [ -f "$f" ] || continue; mv "$f" "$SHELF/" && echo "   took $(basename "$f") from Downloads, onto the take-away shelf"
 done
-# some sites turn away one kind of visitor and let another in: try a few
-UA=""; newest=""
-for ua in "curl/8.5.0" "Wget/1.21.4" "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"; do
-  newest=$(curl -fsL --retry 2 --connect-timeout 20 -A "$ua" "$CA/" 2>/dev/null | grep -o 'next-[0-9]\{8\}' | sort -u | tail -1)
-  [ -n "$newest" ] && { UA="$ua"; break; }
-done
+UA="curl/$(curl -V 2>/dev/null | head -1 | awk '{print $2}')"      # curl, saying it's curl
+newest=$(curl -fsL --retry 2 --connect-timeout 20 "$CA/" 2>/dev/null | grep -o 'next-[0-9]\{8\}' | sort -u | tail -1)
 if [ -z "$newest" ]; then
   if ls "$CH"/*.AppImage >/dev/null 2>&1; then echo "   (couldn't reach the CHIRP site: keeping the copy already here)"
   elif [ $on_phone = 0 ] && apt-cache policy chirp 2>/dev/null | grep -q 'Candidate: [0-9]'; then
@@ -156,9 +181,11 @@ if [ -z "$newest" ]; then
     sudo apt-get install -y chirp >/dev/null 2>&1 && echo "   CHIRP installed: type  chirp" || { echo "   !! that didn't work either: run this again later"; fails=1; }
     ( cd "$DEBS" && apt-get download chirp >/dev/null 2>&1 ) || true
     echo "   (the newest CHIRP knows more radios: run this again later to try the CHIRP site)"
+  elif [ -d "$HOME/.spud/chirp-lib/chirp" ]; then
+    echo "   CHIRP's desktop program: its site wants a person, not a script (Program a radio works without it)"
   else echo "   !! couldn't reach archive.chirpmyradio.com: run this again later"; fails=1; fi
   ls "$CH"/*.AppImage >/dev/null 2>&1 || cat <<'CHIRPHOW'
-   CHIRP's site asks a person to prove they're human, so get it in a web browser once:
+   For CHIRP's own desktop program too (optional), get it in a web browser once:
      1. Open  https://chirpmyradio.com/projects/chirp/wiki/Download  (it links the newest build)
      2. Download the Linux AppImage (and, for other laptops, the Windows installer and the Mac .app.zip)
      3. Leave them in Downloads and run this kit again: it puts them in place.
@@ -178,6 +205,7 @@ else
     fetch "$CA/$newest/$f" "$SHELF/$f"
   done
 fi
+fi    # (laptops only, from the drivers note above)
 a=$(ls -t "$CH"/*.AppImage 2>/dev/null | head -1)
 if [ -n "$a" ]; then
   for o in "$SHELF"/[Cc]hirp-*.AppImage; do [ -e "$o" ] && [ "$(basename "$o")" != "$(basename "$a")" ] && rm -f "$o"; done
