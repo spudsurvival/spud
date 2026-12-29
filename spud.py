@@ -12852,7 +12852,7 @@ def nearby_spud(sweep=True):
 
 # ---------------------------------------------------------------- UI
 # ---------------------------------------------------------------- Tools (T): the jobs that used to need the terminal
-SPUD_VERSION = "2026-12-22.200"        # date.build: bump with every release (updates compare it)
+SPUD_VERSION = "2026-12-22.201"        # date.build: bump with every release (updates compare it)
 BOOK_TYPES = {".epub": "EPUB", ".mobi": "KINDLE", ".azw": "KINDLE", ".azw3": "KINDLE", ".prc": "KINDLE", ".pdf": "PDF", ".txt": "TEXT", ".html": "WEB PAGE", ".htm": "WEB PAGE", ".docx": "WORD"}
 INBOX_DIRS = [os.path.join(HOME, "Downloads"), os.path.join(HOME, "Desktop")]
 if IS_ANDROID:            # where Android's browser saves: the phone's own Download folder (Termux reaches it through ~/storage)
@@ -16545,12 +16545,27 @@ class UI:
                     "    or its data cleared. Keep another copy of anything precious (a laptop SPUD has it).\n"
                     "  - Other apps can't open it. So archives (Wikipedia) stay where Kiwix keeps them.\n\n"
                     "Y  move them to the SD card   Esc no", "y") != "y": return
+        # Archives (Wikipedia, medicine...) are the biggest downloads of all. SPUD reads them itself, so they can live
+        # on the card too; only the separate Kiwix app can't open them there.
+        big = list(MOBILE_BIG)
+        zd = ZIM_DIRS[0]
+        if not os.path.realpath(zd).startswith(tsd + os.sep):
+            zs = du(zd) if os.path.exists(zd) else 0
+            k = self.say(T, f"ARCHIVES TOO? (Wikipedia, medicine, the big downloads{', ' + human(zs) + ' now' if zs else ''})\n\n"
+                         "Y  yes: archives on the SD card too, and every archive SPUD downloads goes there\n"
+                         "   (SPUD's Library and SpudNet read them; the separate Kiwix app can't open them there)\n"
+                         "N  no: archives stay in phone storage, where the Kiwix app can open them\n"
+                         + ("" if HAVE_ZIM else "\n(SPUD's own archive reader isn't on this phone yet, so for now the Kiwix app is how you'd read them: N is safer.)\n"), "yn")
+            if not k: return
+            if k == "y":
+                big.append(("zim", "Archives", zd)); size += zs
+                big.append(("download", "Big downloads waiting", GETMORE_TMP))
         need = size
         if need > free - 1e9:
             self.say(T, f"Not enough room on the SD card: {human(need)} to move, {human(free)} free."); return
         bad = []
-        for key, name, d in MOBILE_BIG:
-            new = os.path.join(tsd, "SPUD", {"books": "Survival Books", "media": "Media"}.get(key, key))
+        for key, name, d in big:
+            new = os.path.join(tsd, "SPUD", {"books": "Survival Books", "media": "Media", "download": ".download"}.get(key, key))
             try:
                 if not mobile_relocate(d, new, lambda f: self.busy(T, f"Moving {name.lower()}...\n\n{f[-70:]}")): bad.append(name)
             except OSError as e:
