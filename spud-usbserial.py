@@ -346,6 +346,16 @@ class UsbSerial:
     def reset_output_buffer(self): pass
     flushOutput = reset_output_buffer
     def flush(self): pass
+    def log(self, message): pass                        # CHIRP's own serial wrapper has this; some radio drivers call it
+    def read_until(self, expected=b"\n", size=None):
+        out = bytearray(); end = time.time() + (self.timeout or 0) + 0.001
+        while time.time() < end and (size is None or len(out) < size):
+            b = self.read(1)
+            if not b: continue
+            out += b
+            if out.endswith(expected): break
+        return bytes(out)
+    def readline(self, size=-1): return self.read_until(b"\n", None if size is None or size < 0 else size)
     def close(self):
         if self.is_open: self.usb.close(self._claimed); self.is_open = False
     def __enter__(self): return self

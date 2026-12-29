@@ -9,6 +9,7 @@ SPUD puts CHIRP's Python library in ~/.spud/chirp-lib (the Radio kit unpacks CHI
     spud-chirp.py download RADIO_ID PORT OUT.img           read the radio into an image (the backup)
     spud-chirp.py channels IMG                             the channels in an image
     spud-chirp.py import IMG CSV OUT.img [FIRST_SLOT]      copy a CHIRP .csv's channels into empty slots
+    spud-chirp.py remove IMG OUT.img 5,12,60              empty those channels (tidying duplicates)
     spud-chirp.py upload IMG PORT                          write an image to the radio
 """
 import glob, json, os, sys
@@ -175,6 +176,7 @@ def open_port(rclass, port):
         out({"error": "This laptop is missing pyserial, the part that talks to the cable. On the SPUD laptop, with internet "
                       "once: sudo apt install python3-serial  (or Get more > Radio kit: CHIRP and more, which installs it)."}, 2)
     s = serial.Serial(port=port, baudrate=getattr(rclass, "BAUD_RATE", 9600), timeout=0.5, write_timeout=2)
+    if not hasattr(s, "log"): s.log = lambda message: None    # CHIRP's own wrapper has log(); some drivers call it
     return s
 
 
@@ -201,6 +203,56 @@ def main(a):
         out(dict(channels(directory.get_radio_by_image(dest)), saved=dest))
     if cmd == "channels":
         out(channels(directory.get_radio_by_image(a[1])))
+    if cmd == "export":                          # spud-chirp.py export IMG OUT.csv  (the radio's channels as a list, in order)
+        from chirp import import_logic
+        from chirp.drivers import generic_csv
+        radio = directory.get_radio_by_image(a[1])
+        dst = generic_csv.CSVRadio(None)
+        lo, hi = radio.get_features().memory_bounds
+        dlo = dst.get_features().memory_bounds[0]; n = 0
+        for i in range(lo, hi + 1):
+            try: m = radio.get_memory(i)
+            except Exception: continue
+            if m.empty: continue
+            try:
+                dst.set_memory(import_logic.import_mem(dst, radio.get_features(), m, overrides={"number": dlo + n})); n += 1
+            except Exception: pass
+        dst.save(a[2])
+        out({"exported": n, "saved": a[2]})
+    if cmd == "replace":                         # spud-chirp.py replace IMG CSV OUT.img  (empty the radio, then the list in order)
+        from chirp import import_logic
+        from chirp.drivers import generic_csv
+        img, csvf, dest = a[1:4]
+        radio = directory.get_radio_by_image(img)
+        src = generic_csv.CSVRadio(csvf)
+        lo, hi = radio.get_features().memory_bounds
+        for i in range(lo, hi + 1):
+            try: radio.erase_memory(i)
+            except Exception: pass
+        slot = lo; done, skipped = [], []
+        slo, shi = src.get_features().memory_bounds
+        for n in range(slo, shi + 1):
+            try: m = src.get_memory(n)
+            except Exception: continue
+            if m.empty: continue
+            if slot > hi: skipped.append({"name": m.name, "why": "the radio is full"}); continue
+            try:
+                new = import_logic.import_mem(radio, src.get_features(), m, overrides={"number": slot})
+                radio.set_memory(new)
+                done.append({"slot": slot, "name": (new.name or "").strip(), "freq": mem_json(new)["freq"]}); slot += 1
+            except Exception as e:
+                skipped.append({"name": m.name, "freq": f"{m.freq / 1e6:.4f}", "why": str(e) or type(e).__name__})
+        radio.save_mmap(dest)
+        out({"added": done, "skipped": skipped, "replaced": True, "saved": dest})
+    if cmd == "remove":                          # spud-chirp.py remove IMG OUT.img 5,12,60  (empties those channels)
+        img, dest, nums = a[1], a[2], [int(x) for x in a[3].split(",") if x.strip().lstrip("-").isdigit()]
+        radio = directory.get_radio_by_image(img)
+        gone = []
+        for n in nums:
+            try: radio.erase_memory(n); gone.append(n)
+            except Exception: pass
+        radio.save_mmap(dest)
+        out(dict(channels(directory.get_radio_by_image(dest)), removed=gone, saved=dest))
     if cmd == "import":
         from chirp import import_logic
         from chirp.drivers import generic_csv
@@ -211,19 +263,23 @@ def main(a):
         slot = max(lo, int(a[4])) if len(a) > 4 else lo
         slo, shi = src.get_features().memory_bounds
         done, skipped = [], []
-        have = set()                                    # channels already on the radio: don't add them twice
+        def same(m):                                   # one channel, whatever it's called: frequency, offset, tones
+            tm = m.tmode or ""
+            return (m.freq, m.duplex or "", m.offset if m.duplex else 0, tm,
+                    m.rtone if tm in ("Tone", "TSQL") else 0, m.ctone if tm == "TSQL" else 0,
+                    m.dtcs if tm == "DTCS" else 0)
+        have = {}                                       # channels already on the radio (or added just now): not twice
         for n in range(lo, hi + 1):
             try: e = radio.get_memory(n)
             except Exception: continue
-            if not e.empty: have.add((e.freq, (e.name or "").strip().upper()))
+            if not e.empty: have.setdefault(same(e), (e.name or "").strip() or f"channel {n}")
         for n in range(slo, shi + 1):
             try: m = src.get_memory(n)
             except Exception: continue
             if m.empty: continue
-            if (m.freq, (m.name or "").strip().upper()[:len(m.name or "")]) in have or \
-               any(f == m.freq and (nm == (m.name or "").strip().upper() or (m.name or "").strip().upper().startswith(nm) and nm)
-                   for f, nm in have):
-                skipped.append({"name": m.name, "freq": f"{m.freq / 1e6:.4f}", "why": "already on the radio"}); continue
+            if same(m) in have:
+                skipped.append({"name": m.name, "freq": f"{m.freq / 1e6:.4f}",
+                                "why": f"same channel as {have[same(m)]}, already on the radio"}); continue
             while slot <= hi and not radio.get_memory(slot).empty: slot += 1       # empty slots only: never overwrite
             if slot > hi:
                 skipped.append({"name": m.name, "why": "no empty channels left on the radio"}); continue
@@ -231,6 +287,7 @@ def main(a):
                 new = import_logic.import_mem(radio, src.get_features(), m, overrides={"number": slot})
                 radio.set_memory(new)
                 done.append({"slot": slot, "name": (new.name or "").strip(), "freq": mem_json(new)["freq"]})
+                have.setdefault(same(m), (new.name or "").strip() or f"channel {slot}")
                 slot += 1
             except Exception as e:                  # out of the radio's range, a tone it can't do...
                 skipped.append({"name": m.name, "freq": f"{m.freq / 1e6:.4f}", "why": str(e) or type(e).__name__})

@@ -2231,6 +2231,71 @@ def radio_clean(rows):
         r["Location"] = str(n); r["Power"] = r["Power"] or common
     return out, probs
 
+def radio_import_text(text):
+    """Any channel list someone has, made into CHIRP rows: a CHIRP .csv (even with "High"/"Low" power), a spreadsheet
+    export with its own column names, or plain lines copied from a printed sheet like
+        "12 RR 13 C   150.5600 150.5600 131.8 131.8"
+    Returns (rows for radio_clean, what kind it looked like)."""
+    import csv, io
+    text = (text or "").replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
+    lines = [l for l in text.split("\n") if l.strip()]
+    if not lines: return [], "empty"
+    def num(v):
+        try: return float(str(v).strip().replace(",", "."))
+        except (TypeError, ValueError): return None
+    def mode_for(f):
+        return "FM" if (144 <= f <= 148 or 420 <= f <= 450 or 462 <= f <= 468) else "NFM"
+    def make(name, rx, tx=None, tones=()):
+        tx = tx or rx
+        r = {k: "" for k in CSV_COLS}
+        r.update(Name=name.strip()[:16], Frequency=f"{rx:.6f}", Mode=mode_for(rx), Power="5.0W", TStep="5.00")
+        if abs(tx - rx) > 1e-6: r.update(Duplex="split", Offset=f"{tx:.6f}")
+        tones = [x for x in tones if x]
+        if len(tones) >= 2 and abs(tones[0] - tones[1]) < 0.05: r.update(Tone="TSQL", rToneFreq=f"{tones[0]:.1f}", cToneFreq=f"{tones[0]:.1f}")
+        elif len(tones) >= 2: r.update(Tone="Cross", CrossMode="Tone->Tone", rToneFreq=f"{tones[1]:.1f}", cToneFreq=f"{tones[0]:.1f}")
+        elif tones: r.update(Tone="Tone", rToneFreq=f"{tones[0]:.1f}")
+        return r
+    sep = max(",;\t", key=lambda s: lines[0].count(s))
+    head = [h.strip().strip('"').lower() for h in next(csv.reader([lines[0]], delimiter=sep))]
+    if "frequency" in head and "name" in head and ("location" in head or "duplex" in head):     # a CHIRP file
+        rows = []
+        for r in csv.DictReader(io.StringIO("\n".join(lines)), delimiter=sep):
+            r = {k.strip(): (v or "").strip() for k, v in r.items() if k}
+            pw = r.get("Power", "").strip().lower()
+            r["Power"] = {"high": "5.0W", "hi": "5.0W", "mid": "2.0W", "med": "2.0W", "medium": "2.0W", "low": "1.0W", "lo": "1.0W"}.get(pw, r.get("Power", ""))
+            rows.append(r)
+        return rows, "a CHIRP list"
+    def col(*words):
+        for i, h in enumerate(head):
+            if any(w == h or w in h.split() or h.startswith(w) for w in words): return i
+        return None
+    ci_name, ci_rx = col("name", "alias", "label", "channel name"), col("rx", "receive", "frequency", "freq", "mhz")
+    if ci_rx is not None and ci_name is not None and not any(num(h) for h in head):              # a spreadsheet with headings
+        ci_tx, ci_tone, ci_rt = col("tx", "transmit"), col("tx tone", "tone", "ctcss", "pl", "encode"), col("rx tone", "decode", "rx ctcss")
+        rows = []
+        for c in list(csv.reader(lines[1:], delimiter=sep)):
+            g = lambda i: c[i].strip() if i is not None and i < len(c) else ""
+            rx = num(g(ci_rx))
+            if not rx or not 26 <= rx <= 1300: continue
+            tx = num(g(ci_tx)) if ci_tx is not None else None
+            rows.append(make(g(ci_name) or f"CH{len(rows) + 1}", rx, tx if tx and 26 <= tx <= 1300 else None,
+                             [num(g(ci_tone)), num(g(ci_rt))] if ci_rt is not None else [num(g(ci_tone))]))
+        return rows, "a spreadsheet"
+    rows = []                                                                                    # plain lines off a sheet
+    for l in lines:
+        toks = re.split(r"[\s,;\t]+", l.strip())
+        if toks and re.fullmatch(r"\d{1,3}", toks[0]): toks = toks[1:]                           # the channel number
+        freqs, tones, words = [], [], []
+        for w in toks:
+            v = num(w) if re.fullmatch(r"\d{2,4}\.\d{1,6}", w) else None
+            if v and 26 <= v <= 1300 and not (60 <= v <= 260 and len(freqs) >= 1 and round(v, 1) in CTCSS): freqs.append(v)
+            elif v and round(v, 1) in CTCSS and freqs: tones.append(v)
+            elif not freqs: words.append(w)
+        if not freqs: continue
+        rows.append(make(" ".join(words) or f"CH{len(rows) + 1}", freqs[0], freqs[1] if len(freqs) > 1 else None, tones[:2]))
+    return rows, "lines of text"
+
+
 def radio_list_name(name):
     """A safe file name for a list someone saved: letters, numbers, spaces, - and _ only."""
     base = re.sub(r"\s+", " ", re.sub(r"[^\w -]", "", re.sub(r"\.csv$", "", str(name or ""), flags=re.I))).strip()[:60]
@@ -6258,6 +6323,9 @@ Saved lists show up in <a href='/radio'>Program a radio</a>, step 2.</p>
 <p><input id=q placeholder='Find a channel (name or number)' oninput='draw()' style='width:100%'></p>
 <div id=chs></div>
 <p><button onclick='addCh()'>+ Add a channel</button></p>
+<p><b>Organize:</b> <button onclick="srt('name')">Sort by name</button> <button onclick="srt('freq')">Sort by frequency</button>
+<button onclick="srt('group')">Group (LADD, LD, RR...)</button> <span class=meta>Names sort the smart way: RR2 before RR10.
+Move one channel with its arrows, or type a new position in its number box.</span></p>
 <h3>Save</h3>
 <p>Name: <input id=nm placeholder='My channels' style='max-width:100%'> <button onclick='save()'>Save this list</button>
 <span id=del></span></p>
@@ -6290,9 +6358,9 @@ function toneVal(r){var k=toneKind(r);return k=='tx'?r.rToneFreq:k=='both'?(r.cT
 function opts(list,sel,fmt){return list.map(function(x){var v=fmt(x);return '<option'+(String(v)==String(sel)?' selected':'')+'>'+v+'</option>';}).join('');}
 function card(i){var r=rows[i],k=toneKind(r),bad=!freqOk(r.Frequency),long=(r.Name||'').length>7;
  var tv=k=='dcs'?opts(DCS,toneVal(r),function(x){return x;}):opts(TONES,parseFloat(toneVal(r)||88.5).toFixed(1),function(x){return x.toFixed(1);});
- return '<div class=ch><span class=n>'+(i+1)+'</span> '
+ return '<div class=ch><input class=n value="'+(i+1)+'" size=3 inputmode=numeric title="Type a new position" onchange="mvto('+i+',this.value)"> '
  +'<input value="'+esc(r.Name)+'" placeholder=Name size=9 oninput="setv('+i+',\'Name\',this.value)"> '
- +'<input value="'+esc(r.Frequency.replace(/0+$/,'').replace(/\.$/,''))+'" placeholder="154.100" size=10 inputmode=decimal class="'+(bad?'bad':'')+'" onchange="setv('+i+',\'Frequency\',this.value,1)"> MHz '
+ +'<input value="'+esc(r.Frequency.replace(/0+$/,'').replace(/[.]$/,''))+'" placeholder="154.100" size=10 inputmode=decimal class="'+(bad?'bad':'')+'" onchange="setv('+i+',\'Frequency\',this.value,1)"> MHz '
  +'<button onclick="mv('+i+',-1)">&#8593;</button><button onclick="mv('+i+',1)">&#8595;</button><button onclick="rm('+i+')">&#10005;</button>'
  +'<div class=tag>'+esc(bad?'Frequency: type it in MHz, like 154.100':band(r.Frequency))+(long?' &middot; some radios show only 6-7 letters of the name':'')+'</div>'
  +'<details><summary>more (offset, tone, mode, note)</summary>'
@@ -6311,6 +6379,13 @@ function setv(i,k,v,redraw){rows[i][k]=String(v).trim();if(redraw)draw();}
 function tone(i,k){var r=rows[i];r.Tone={none:'',tx:'Tone',both:'TSQL',dcs:'DTCS'}[k];draw();}
 function toneset(i,v){var r=rows[i];if(r.Tone=='DTCS'){var c=('00'+v).slice(-3);r.DtcsCode=c;r.RxDtcsCode=c;}else if(r.Tone=='TSQL'){r.cToneFreq=v;r.rToneFreq=v;}else r.rToneFreq=v;}
 function mv(i,d){var j=i+d;if(j<0||j>=rows.length)return;var t=rows[i];rows[i]=rows[j];rows[j]=t;draw();}
+function mvto(i,v){var j=parseInt(v,10)-1;if(isNaN(j))return;j=Math.max(0,Math.min(rows.length-1,j));var t=rows.splice(i,1)[0];rows.splice(j,0,t);draw();}
+function nkey(s){if(!String(s||'').trim())return 'zzzzzzzz';return String(s||'').toUpperCase().replace(/\d+/g,function(n){return ('0000000'+n).slice(-7);});}
+function grp(s){var m=String(s||'').toUpperCase().match(/^[A-Z]+/);return m?m[0]:'zzzzzzzz';}
+function srt(how){rows.sort(function(a,b){
+ if(how=='freq')return parseFloat(a.Frequency)-parseFloat(b.Frequency)||(nkey(a.Name)<nkey(b.Name)?-1:1);
+ if(how=='group'){var ga=grp(a.Name),gb=grp(b.Name);if(ga!=gb)return ga<gb?-1:1;}
+ return nkey(a.Name)<nkey(b.Name)?-1:nkey(a.Name)>nkey(b.Name)?1:parseFloat(a.Frequency)-parseFloat(b.Frequency);});draw();}
 function rm(i){if(confirm('Remove channel '+(i+1)+' ('+(rows[i].Name||rows[i].Frequency||'empty')+')?')){rows.splice(i,1);draw();}}
 function addCh(){rows.push(blank());$('q').value='';draw();var c=document.querySelectorAll('.ch');if(c.length)c[c.length-1].scrollIntoView();}
 function openList(){var n=$('ls').value;cur=n;$('msg').textContent='';
@@ -6319,6 +6394,7 @@ function openList(){var n=$('ls').value;cur=n;$('msg').textContent='';
   if(d.error){$('msg').textContent=d.error;return;} rows=d.rows.map(function(r){var b=blank();for(var k in r)b[k]=r[k];return b;});
   $('nm').value=d.mine?n.replace(/\.csv$/i,''):'My '+n.replace(/\.csv$/i,'').replace(/_/g,' ');mine[n]=d.mine;delBtn();draw();})
  .catch(function(){$('msg').textContent="Couldn't reach the SPUD laptop.";});}
+(function(){var q=new URLSearchParams(location.search).get('list');if(q){var s=$('ls');if([].some.call(s.options,function(o){return o.value==q;})){s.value=q;setTimeout(openList,0);}}})();
 function delBtn(){$('del').innerHTML=mine[cur]?' <button onclick="delList()">Delete this list</button>':'';}
 function save(){var n=$('nm').value.trim();if(!n){$('msg').textContent='Give the list a name first.';return;}
  var bad=rows.filter(function(r){return (r.Name||r.Frequency)&&!freqOk(r.Frequency);});
@@ -6349,9 +6425,21 @@ radio until step 3, and you can always put the backup back.</p>
 <h3>2. Add channels</h3>
 <p class=meta>Want different channels? <a href='/radio/edit'>Edit or make a channel list</a> (then come back here).</p>
 <p>Channel list: <select id=rl>__LISTS__</select></p>
+<details><summary><b>Bring in a channel list</b> (a file, or text copied from anywhere)</summary>
+<p class=meta>A CHIRP .csv, a spreadsheet saved as .csv, or plain lines like <code>RR 13 C 150.5600 150.5600 131.8 131.8</code>
+(name, receive, transmit, tones). SPUD sorts it out, checks it, and adds it to the list above.</p>
+<p><input type=file id=rif accept=".csv,.txt,text/csv,text/plain"></p>
+<p><textarea id=rit rows=5 style='width:100%' placeholder='...or paste channels here, one per line'></textarea></p>
+<p>Name it: <input id=rin placeholder='like: North camp' style='width:14em'> <button onclick="bringIn()">Bring it in</button></p>
+<div id=rib></div></details>
 <p>Start at channel (optional): <input id=rf inputmode=numeric style='width:6em'> <span class='meta'>Only empty channels are
 used: nothing on the radio is overwritten. Channels already on it are skipped.</span></p>
-<p><button onclick="go('add',{list:val('rl'),first:val('rf')})">Add these channels</button></p>
+<p><label><input type=checkbox id=rr> <b>Replace</b> everything on the radio with this list, in the list's order
+(for organizing: save your channels as a list after reading, sort them in the editor, then come back)</label></p>
+<p><button onclick="go('add',{list:val('rl'),first:val('rf'),replace:document.getElementById('rr').checked?'yes':''})">Add these channels</button></p>
+<p><button onclick="tidy()">Tidy up: find duplicates and clashing names</button> <span class='meta'>Shows every channel
+that would be written. Repeats are ticked for you; tick anything else you want off (only the copy here changes, until step 3).</span></p>
+<div id=rt></div>
 <h3>3. Write to the radio</h3>
 <p><label><input type=checkbox id=rs> I read the radio first, and I'm sure</label></p>
 <p><button style='background:#e53935;color:#fff' onclick="go('write',{sure:document.getElementById('rs').checked?'yes':''})">Write to the radio</button>
@@ -6366,16 +6454,53 @@ function go(what,data){ var b=new URLSearchParams(data); J.textContent='Starting
  fetch('/radio/'+what,{method:'POST',body:b}).then(function(r){return r.json();}).then(function(d){ if(d.error){J.textContent=d.error;return;} poll();})
   .catch(function(){J.textContent="Couldn't reach the SPUD laptop.";});}
 function esc(s){return String(s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];});}
+function ckey(c){ var t=c.tone||''; return [c.freq,c.duplex||'',c.duplex?c.offset:'',t,(t=='Tone'||t=='TSQL')?c.rtone:'',t=='TSQL'?c.ctone:''].join('|');}
+function bringIn(){ var B=document.getElementById('rib'), f=document.getElementById('rif').files[0], txt=val('rit');
+ function send(text,nm){ B.textContent='Reading it...';
+  fetch('/radio/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:val('rin')||nm||'My list',text:text})})
+  .then(function(r){return r.json();}).then(function(d){ if(d.error){B.innerHTML='<b>Problem:</b> '+esc(d.error);return;}
+   var s=document.getElementById('rl'); if(![].some.call(s.options,function(o){return o.value==d.name;})){var o=document.createElement('option');o.value=d.name;o.textContent=d.name+' (yours)';s.insertBefore(o,s.firstChild);} s.value=d.name;
+   B.innerHTML='<b>Brought in '+d.count+' channels</b> as '+esc(d.name)+' (it read it as '+esc(d.kind)+'). It is picked above: now <b>Add these channels</b>.<br>First few: '+
+    d.first.map(function(c){return esc(c.name)+' '+c.freq+(c.split?' (talk '+c.split.replace(/0+$/,'').replace(/[.]$/,'')+')':'')+(c.tone?' '+c.tone:'');}).join(', ')+
+    (d.problems.length?'<br><span class=warn>Left out or fixed: '+d.problems.map(esc).join('; ')+'</span>':'');})
+  .catch(function(){B.textContent="Couldn't reach the SPUD.";});}
+ if(f){ var r=new FileReader(); r.onload=function(){send(r.result,f.name.replace(/[.][^.]*$/,''));}; r.readAsText(f); }
+ else if(txt.trim()) send(txt,'');
+ else B.textContent='Choose a file or paste some channels first.';}
+function saveList(){ var B=document.getElementById('rsl'); B.textContent='Saving...';
+ fetch('/radio/savelist',{method:'POST',body:new URLSearchParams({name:(document.getElementById('rsn')||{}).value||''})}).then(function(r){return r.json();}).then(function(d){
+  if(d.error){B.innerHTML='<b>Problem:</b> '+esc(d.error);return;}
+  var s=document.getElementById('rl'); if(![].some.call(s.options,function(o){return o.value==d.name;})){var o=document.createElement('option');o.value=d.name;o.textContent=d.name+' (yours)';s.insertBefore(o,s.firstChild);} s.value=d.name;
+  B.innerHTML='Saved '+d.count+' channels as <b>'+esc(d.name)+'</b>. <a href="/radio/edit?list='+encodeURIComponent(d.name)+'">Open it in the editor</a> to sort, rename or remove; save it; then back here: pick it, tick <b>Replace</b>, Add, Write.';})
+ .catch(function(){B.textContent="Couldn't reach the SPUD.";});}
+function tidy(){ var T=document.getElementById('rt'); T.textContent='Looking...';
+ fetch('/radio/channels').then(function(r){return r.json();}).then(function(d){
+  if(d.error){T.innerHTML='<b>Problem:</b> '+esc(d.error);return;}
+  var first={},byname={},rows=[],nd=0,nc=0;
+  d.channels.forEach(function(c){ var k=ckey(c); c.dup=(k in first)?first[k]:null; if(c.dup===null)first[k]=c.n; else nd++;
+   var nm=(c.name||'').toUpperCase(); if(nm){(byname[nm]=byname[nm]||[]).push(c);} });
+  d.channels.forEach(function(c){ var nm=(c.name||'').toUpperCase(); var o=(byname[nm]||[]).filter(function(x){return x!==c&&ckey(x)!=ckey(c);});
+   c.clash=o.map(function(x){return x.n+' ('+x.freq+')';}); if(c.clash.length)nc++; });
+  var h='<p><b>'+d.channels.length+' channels.</b> '+nd+' repeat'+(nd==1?'':'s')+' (ticked), '+nc+' with a name that another, different channel also uses (marked; untick or tick as you like).</p>'+
+   '<table><tr><th>Off</th><th>Ch</th><th>Name</th><th>MHz</th><th>Tone</th><th>Note</th></tr>'+
+   d.channels.map(function(c){ var note=c.dup!==null?'same channel as '+c.dup:(c.clash.length?'name also on '+c.clash.join(', '):'');
+    return '<tr'+(note?' style="color:#ffb300"':'')+'><td><input type=checkbox class=rx value='+c.n+(c.dup!==null?' checked':'')+'></td><td>'+c.n+'</td><td>'+esc(c.name)+'</td><td>'+c.freq+(c.duplex?' ('+esc(c.duplex)+' '+c.offset+')':'')+'</td><td>'+esc(c.tone||'')+(c.tone?' '+c.rtone:'')+'</td><td>'+esc(note)+'</td></tr>';}).join('')+
+   '</table><p><button onclick="tidyGo()">Take the ticked channels off</button></p>';
+  T.innerHTML=h;}).catch(function(){T.textContent="Couldn't reach the SPUD.";});}
+function tidyGo(){ var n=[].map.call(document.querySelectorAll('.rx:checked'),function(x){return x.value;});
+ if(!n.length){alert('Nothing ticked.');return;} document.getElementById('rt').innerHTML=''; go('remove',{nums:n.join(',')});}
 function poll(){ fetch('/radio/job').then(function(r){return r.json();}).then(function(j){
   if(j.state=='busy'){J.textContent=j.label+' '+Math.round(Date.now()/1000-j.t)+' s';setTimeout(poll,1000);return;}
   var r=j.result||{}; if(r.error){J.innerHTML='<b>Problem:</b> '+esc(r.error);return;}
   var h='';
-  if(r.channels){h+='<b>'+esc(r.model)+'</b>: '+r.channels.length+' channels in use.';
+  if(r.channels&&!r.removed){h+='<b>'+esc(r.model)+'</b>: '+r.channels.length+' channels in use.';
    if(j.backup)h+=' Backup saved: <a href="/radio/img/'+encodeURIComponent(j.backup)+'">'+esc(j.backup)+'</a> (keep it).';
+   h+='<p><input id=rsn placeholder="name the list" style="width:12em"> <button onclick="saveList()">Save these channels as a list</button> <span class=meta>(to sort and tidy them in the editor)</span></p><div id=rsl></div>';
    h+='<table><tr><th>Ch</th><th>Name</th><th>MHz</th><th>Tone</th></tr>'+r.channels.map(function(c){return '<tr><td>'+c.n+'</td><td>'+esc(c.name)+'</td><td>'+c.freq+'</td><td>'+esc(c.tone)+'</td></tr>';}).join('')+'</table>';}
-  if(r.added){h+='<b>Ready to write:</b> '+r.added.length+' channels added ('+(r.added.length?'channel '+r.added[0].slot+' onward':'none')+').';
+  if(r.added){h+='<b>Ready to write:</b> '+r.added.length+' channels '+(r.replaced?'put on in the list order, replacing everything (':'added (')+(r.added.length?'channel '+r.added[0].slot+' onward':'none')+').';
    if(r.skipped&&r.skipped.length)h+='<br>Skipped '+r.skipped.length+': '+r.skipped.slice(0,8).map(function(s){return esc(s.name)+' ('+esc(s.why)+')';}).join(', ');
    h+='<br>Nothing is on the radio yet: step 3 writes it.';}
+  if(r.removed){h+='<b>Ready to write:</b> took '+r.removed.length+' channel'+(r.removed.length==1?'':'s')+' off ('+r.removed.join(', ')+'). '+(r.channels?r.channels.length:'?')+' left. Nothing is on the radio yet: step 3 writes it.';}
   if(r.ok)h+='<b>Done.</b> Turn the radio off and on, and check a channel or two.';
   J.innerHTML=h;});}
 </script>"""
@@ -8059,6 +8184,24 @@ q.addEventListener('input',function(){var t=q.value.trim().toLowerCase();
             if not p: return js({"error": "That list isn't on this SPUD."}, 404)
             try: return js({"name": name, "mine": os.path.dirname(p) == RADIO_LISTS, "rows": radio_read_list(p)})
             except Exception as e: return js({"error": f"Couldn't read that list: {e}"}, 500)
+        if what == "import" and method == "POST":           # bring in any channel list: a file or pasted text
+            n = body_len(h, 2 * 1024**2)
+            try: d = json.loads(h.rfile.read(n).decode("utf-8", "replace") or "{}")
+            except Exception: return js({"error": "SPUD couldn't read what was sent."}, 400)
+            name = radio_list_name(d.get("name") or "My list")
+            raw, kind = radio_import_text(d.get("text", ""))
+            rows, probs = radio_clean(raw)
+            if not rows:
+                return js({"error": "SPUD couldn't find any channels in that. It reads CHIRP lists, spreadsheets with a frequency "
+                           "column, or lines like:  RR 13 C  150.5600  150.5600  131.8  131.8" +
+                           (" (" + "; ".join(probs[:3]) + ")" if probs else "")}, 400)
+            os.makedirs(RADIO_LISTS, exist_ok=True)
+            import csv
+            with open(os.path.join(RADIO_LISTS, name), "w", newline="") as fh:
+                w = csv.DictWriter(fh, fieldnames=CSV_COLS); w.writeheader(); w.writerows(rows)
+            return js({"ok": True, "name": name, "count": len(rows), "kind": kind, "problems": probs[:20],
+                       "first": [{"name": r["Name"], "freq": r["Frequency"].rstrip("0").rstrip("."), "tone": r["Tone"],
+                                  "split": r["Offset"] if r["Duplex"] == "split" else ""} for r in rows[:6]]})
         if what in ("save", "delete") and method == "POST":
             n = body_len(h, 2 * 1024**2)
             try: d = json.loads(h.rfile.read(n).decode("utf-8", "replace") or "{}")
@@ -8084,6 +8227,10 @@ q.addEventListener('input',function(){var t=q.value.trim().toLowerCase();
         if what == "radios": return js(radio_job_run(["radios"], wait=True))
         if what == "ports": return js(radio_job_run(["ports"], wait=True))
         if what == "job": return js(RADIO_JOB)
+        if what == "channels":                               # what step 3 would write, for Tidy up
+            cur = RADIO_STATE.get("work")
+            if not cur: return js({"error": "Read the radio first (step 1)."}, 400)
+            return js(radio_job_run(["channels", cur], wait=True))
         if what.startswith("img/"):                          # download a saved image (the backup)
             f = os.path.join(RADIO_DIR, os.path.basename(what[4:]))
             if not os.path.exists(f): return js({"error": "no such file"}, 404)
@@ -8118,8 +8265,29 @@ q.addEventListener('input',function(){var t=q.value.trim().toLowerCase();
             lst = radio_lists().get(f.get("list", ""))
             if not lst: return js({"error": "Pick a channel list."}, 400)
             dest = os.path.join(RADIO_DIR, f"to-write-{time.strftime('%Y%m%d-%H%M%S')}.img")
+            if f.get("replace") == "yes":                   # organizing: the radio becomes exactly this list, in its order
+                radio_job_run(["replace", cur, lst, dest], label="Putting the list on, in order...",
+                              after=lambda r: _radio_set_work(dest) if not r.get("error") else None)
+                return js({"ok": True})
             radio_job_run(["import", cur, lst, dest] + ([f["first"]] if (f.get("first") or "").isdigit() else []),
                           label="Adding the channels...", after=lambda r: _radio_set_work(dest) if not r.get("error") else None)
+            return js({"ok": True})
+        if what == "savelist":                               # the channels as they are now, as one of your lists
+            cur = RADIO_STATE.get("work")
+            if not cur: return js({"error": "Read the radio first (step 1)."}, 400)
+            name = radio_list_name(f.get("name") or ("From the radio " + time.strftime("%Y-%m-%d %H%M")))
+            os.makedirs(RADIO_LISTS, exist_ok=True)
+            r = radio_job_run(["export", cur, os.path.join(RADIO_LISTS, name)], wait=True)
+            if r.get("error"): return js(r, 500)
+            return js({"ok": True, "name": name, "count": r.get("exported", 0)})
+        if what == "remove":
+            cur = RADIO_STATE.get("work")
+            if not cur: return js({"error": "Read the radio first (step 1)."}, 400)
+            nums = ",".join(x for x in re.split(r"[ ,]+", f.get("nums", "")) if x.isdigit())
+            if not nums: return js({"error": "Tick the channels to take off first."}, 400)
+            dest = os.path.join(RADIO_DIR, f"to-write-{time.strftime('%Y%m%d-%H%M%S')}.img")
+            radio_job_run(["remove", cur, dest, nums], label="Taking those channels off...",
+                          after=lambda r: _radio_set_work(dest) if not r.get("error") else None)
             return js({"ok": True})
         if what == "write":
             cur = RADIO_STATE.get("work")
@@ -12684,7 +12852,7 @@ def nearby_spud(sweep=True):
 
 # ---------------------------------------------------------------- UI
 # ---------------------------------------------------------------- Tools (T): the jobs that used to need the terminal
-SPUD_VERSION = "2026-12-22.195"        # date.build: bump with every release (updates compare it)
+SPUD_VERSION = "2026-12-22.200"        # date.build: bump with every release (updates compare it)
 BOOK_TYPES = {".epub": "EPUB", ".mobi": "KINDLE", ".azw": "KINDLE", ".azw3": "KINDLE", ".prc": "KINDLE", ".pdf": "PDF", ".txt": "TEXT", ".html": "WEB PAGE", ".htm": "WEB PAGE", ".docx": "WORD"}
 INBOX_DIRS = [os.path.join(HOME, "Downloads"), os.path.join(HOME, "Desktop")]
 if IS_ANDROID:            # where Android's browser saves: the phone's own Download folder (Termux reaches it through ~/storage)
