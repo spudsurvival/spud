@@ -98,3 +98,29 @@ Keep it clear of snow and shade. Even a small shadow cuts output a lot.
 - **Another laptop's charger** that matches voltage and plug: fine.
 - **Power bank with USB-C PD output (60 watts or more):** can run or top up many USB-C laptops.
 - **Vehicle with an inverter outlet** (many trucks have a 120 volt plug in the box or cab): plug the charger in directly.
+
+## Power your router (for SpudNet over a router)
+
+A Wi-Fi router is one of the smallest loads you'll run: a travel router uses about 3 to 6 watts, a bigger
+home router about 8 to 12 W. Check the label for its voltage: many travel routers run on 5 V USB-C, many others
+on 12 V through a round barrel plug.
+
+- **Skip the inverter.** Running a router from 120 V through an inverter can waste more power than the router
+  itself uses. Feed it low voltage directly:
+  - 12 V routers: straight from a 12 V battery with the right barrel plug and an inline fuse (1 to 2 A).
+  - 5 V USB-C routers: a 12 V car USB-C charger (a good one, 3 A or more) or a small 12-to-5 V converter.
+  - Or a USB power bank.
+- **How long will it run?** Hours = battery watt-hours divided by the router's watts (and take off about 20%):
+  - A 20,000 mAh power bank (about 74 Wh) runs a 5 W travel router about 12 hours.
+  - A 100 Ah 12 V battery (use about half of a lead-acid one, about 600 Wh) runs it about 4 days.
+  - The same 100 Ah as lithium (LiFePO4, about 1,200 Wh usable) runs it over a week.
+- **Solar:** a 5 W router running all day and night uses about 120 Wh a day. A 50 to 100 W panel with a small
+  charge controller and a 20 to 50 Ah battery keeps it going through most days. In winter here, with short
+  days and snow on the panel, size up: 100 to 200 W, and clear the snow.
+- **Up a mast: PoE.** A passive PoE injector sends power and data up one network cable, so nothing but a single
+  cable goes up the pole. Use a router or access point that accepts PoE, or a PoE splitter at the top that
+  gives it its 5 V or 12 V. Over long runs (30 m or more) use 24 V PoE or thicker wire, or the voltage drops too low.
+- **Cold:** lithium batteries can't be charged below 0 degrees C (see above). Keep the battery in an insulated
+  box, or use a battery with a built-in heater.
+- **Reboot on power loss:** routers start by themselves when power comes back, so a timer or a low-voltage cutoff
+  won't leave it stuck off.

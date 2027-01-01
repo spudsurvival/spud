@@ -29,6 +29,13 @@ archive lets someone keep the library on their phone after they walk away.
 
 Press **C** on SPUD's sharing screen to clear the camp board. Press **W** again to stop sharing.
 
+## Bigger area: a router up high (Tools > Use a router)
+
+A laptop's hotspot covers a house and a yard. For a whole camp or property, put a Wi-Fi router up high (and a
+repeater), connect the SPUD laptop to it, and use **Tools > Use a router**: SPUD shows its address and a code to
+scan. The full guide, with tips and making spudnet.net work on the router, is the router-setup note; powering the
+router is in power-the-potato.
+
 ## Doing it by hand: how do I turn the laptop into a Wi-Fi hotspot? (Linux / SPUD)
 
 Easiest, from a terminal:

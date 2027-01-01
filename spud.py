@@ -50,7 +50,7 @@ def kiwix_bin():
     own = os.path.join(SPUD_BIN, "kiwix-serve")
     return shutil.which("kiwix-serve") or (own if os.access(own, os.X_OK) else None)
 # Friendly names for SpudNet. They work once --setup-spudnet has told the hotspot to answer every name with the laptop.
-SPUD_NAMES = ("spudnet.net", "spud.net", "spudnet", "spud", "spudnet.lan", "spud.lan")
+SPUD_NAMES = ("spudnet.net", "spud.net", "spudnet", "spud", "spudnet.lan", "spud.lan", "spud.local")
 SPUD_DNS = "/etc/NetworkManager/dnsmasq-shared.d/spudnet.conf"
 API = f"http://127.0.0.1:{PORT}"
 # Go-anywhere engine: llama.cpp's official Vulkan build. Runs on AMD/Intel/older NVIDIA graphics,
@@ -7103,8 +7103,11 @@ class SpudNet:
 
     # -- helpers
     def home_url(self, h):
-        if self.port == 80 and os.path.exists(SPUD_DNS): return "http://spudnet.net"   # the pop-up shows the name
         ip = h.connection.getsockname()[0]
+        # on SPUD's own hotspot the name works; on someone's router it only does if the router was told (router guide)
+        if self.port == 80 and os.path.exists(SPUD_DNS) and ip.startswith("10.42."): return "http://spudnet.net"
+        if (h.headers.get("Host") or "").split(":")[0].lower().rstrip(".") in ("spudnet.net", "spud.local"):
+            return "http://" + (h.headers.get("Host") or "").split(":")[0].lower().rstrip(".")
         return f"http://{ip}" + ("" if self.port == 80 else f":{self.port}")
     def drop_gate(self, h, q):
         """The drop box's door: open, the right code, not locked out. Returns an error reply, or None to go on."""
@@ -7444,6 +7447,7 @@ class SpudNet:
             if path.startswith("/media/f/"): return self.media_file(h, path[9:])
             if path.startswith("/media/sub/"): return self.media_sub(h, path[11:])
             if path in ("/map", "/map/"): return self.map_page(h, host)
+            if path.startswith("/map/pin"): return self.map_pins(h, path, method)
             if path.startswith("/map/"): return self.map_file(h, path[5:])
             if path in ("/pocket", "/pocket/"):
                 return self.page(h, "Pocket pack",
@@ -7661,7 +7665,8 @@ q.addEventListener('input',function(){var t=q.value.trim().toLowerCase();
     def map_file(self, h, rel):
         """Map pieces: the viewer's code, fonts and icons from ~/spud-map; the maps themselves from ~/maps."""
         kind, _, rest = rel.partition("/")
-        base = MAP_DIR if kind == "data" else os.path.join(MAP_KIT, kind) if kind in ("lib", "fonts", "sprites") else None
+        base = MAP_DIR if kind == "data" else os.path.join(MAP_DIR, "layers") if kind == "layers" else \
+            os.path.join(MAP_KIT, kind) if kind in ("lib", "fonts", "sprites") else None
         if not base: return self.send(h, "Not found", "text/plain", 404)
         if kind == "data":         # a map may be a link to an SD card or another drive: judge the name, not where it points
             rest = os.path.normpath(rest)
@@ -7673,8 +7678,44 @@ q.addEventListener('input',function(){var t=q.value.trim().toLowerCase();
             if not full.startswith(os.path.realpath(base) + os.sep) or not os.path.isfile(full):
                 return self.send(h, "Not found", "text/plain", 404)
         ctype = {".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png",
+                 ".geojson": "application/geo+json",
                  ".pbf": "application/x-protobuf"}.get(os.path.splitext(full)[1], "application/octet-stream")
         self.send_file(h, full, ctype)
+
+    def map_pins(self, h, path, method):
+        """Your own pins. Shared ones show on everyone's SpudNet map; 'only on this SPUD' ones only on this laptop's
+        own screen (they never go over Wi-Fi). Anyone can add a shared pin; a pin is removed from this laptop or by
+        the device that put it there."""
+        def js(x, code=200): return self.send(h, json.dumps(x), "application/json", code)
+        here = h.client_address[0] in ("127.0.0.1", "::1")
+        pins = load_json(PINS_FILE, [])
+        if path == "/map/pins":
+            return js({"here": here, "pins": [dict({k: v for k, v in p.items() if k != "by"}, mine=here or p.get("by") == h.client_address[0])
+                                                for p in pins if here or not p.get("private")]})
+        if method != "POST": return js({"error": "?"}, 405)
+        n = body_len(h, 64 * 1024)
+        try: d = json.loads(h.rfile.read(n).decode("utf-8", "replace") or "{}")
+        except Exception: return js({"error": "SPUD couldn't read that."}, 400)
+        if path == "/map/pin":
+            try: lat, lon = float(d.get("lat")), float(d.get("lon"))
+            except (TypeError, ValueError): return js({"error": "That spot has no position."}, 400)
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180): return js({"error": "That position isn't on Earth."}, 400)
+            kind = d.get("kind") if d.get("kind") in PIN_KINDS else "other"
+            label = re.sub(r"\s+", " ", str(d.get("label") or "")).strip()[:60] or PIN_KINDS[kind]
+            if len(pins) >= 1000: return js({"error": "This SPUD already holds 1000 pins: remove some first."}, 400)
+            pin = {"id": secrets_hex()[:10], "lat": round(lat, 6), "lon": round(lon, 6), "label": label, "kind": kind,
+                   "note": str(d.get("note") or "").strip()[:400], "private": bool(d.get("private")) and here,
+                   "t": int(time.time()), "by": h.client_address[0]}
+            pins.append(pin); save_json(PINS_FILE, pins)
+            return js({"ok": True, "pin": pin})
+        if path == "/map/pin/delete":
+            p = next((p for p in pins if p.get("id") == d.get("id")), None)
+            if not p or (p.get("private") and not here): return js({"error": "No such pin."}, 404)
+            if not (here or p.get("by") == h.client_address[0]):
+                return js({"error": "Only the device that added it, or the SPUD laptop itself, can remove it."}, 403)
+            save_json(PINS_FILE, [q for q in pins if q is not p])
+            return js({"ok": True})
+        return js({"error": "?"}, 404)
 
     def map_page(self, h, host=""):
         names = map_names()
@@ -7684,7 +7725,7 @@ q.addEventListener('input',function(){var t=q.value.trim().toLowerCase();
                              "internet. Phones can also use the CoMaps app from the take-away shelf.</p>")
         self.send(h, MAP_HTML.replace("__MAPS__", json.dumps(names))
                   .replace("__SECURE__", json.dumps(self.secure_url(host if host in SPUD_NAMES else "spudnet.net")))
-                  .replace("__ALERTS__", ALERT_JS))
+                  .replace("__ALERTS__", ALERT_JS.replace("__CLOCKASK__", "false")))
 
     def secure_nudge(self, h):
         """On plain http: a phone that already trusts this SPUD is moved to the secure address by itself;
@@ -8664,6 +8705,10 @@ PACKS = [
      lambda: _has("~/zim/wikipedia_en_all_maxi_*.zim") and _has("~/zim/gutenberg_en_lcc-s_*.zim"), "about 210 GB"),
     ("Maps: Alberta and BC", "street-level map for phones and laptops on SpudNet (spudnet.net/map)", "spud-maps.sh", [],
      lambda: _has("~/maps/*.pmtiles") and _has("~/spud-map/lib/maplibre-gl.js"), "about 2-4 GB"),
+    ("Map layers: land and access", "for an area you pick, as layers on the map: springs, water, huts, camps and help "
+     "(anywhere), cell towers and terrain contours (Canada), BC's rec sites, forest roads, parks, community wells, "
+     "RCMP, fire halls, ambulance and a dated wildfire snapshot. Run again to refresh",
+     "spud-mapdata.sh", [], lambda: os.path.exists(os.path.join(MAP_DIR, "layers", "layers.json")), "5-20 MB"),
     ("Sign language pictures", "free public-domain drawings of the ASL alphabet and numbers, for Sign language",
      "spud-signs.sh", [], lambda: bool(sign_pic("a")), "about 1 MB"),
     ("Languages", "offline translator, a voice and flashcards for each language you pick (French, Spanish, Greek, Russian, "
@@ -8717,7 +8762,7 @@ PACK_GROUPS = [
     ("ESSENTIALS: medicine and survival", ["Military medicine manuals", "Army survival manuals", "Army hand-and-arm signals",
      "Sign language pictures", "Homestead, and Mind and heart", "Borden medical textbooks (skimmed)", "Army publications (skimmed)"]),
     ("LEARN AND LIVE", ["RV and camper repair", "Cookbooks", "School and kids' library", "Languages", "Faith", "Big library (for SSDs)"]),
-    ("MAPS", ["Maps: Alberta and BC"]),
+    ("MAPS", ["Maps: Alberta and BC", "Map layers: land and access"]),
     ("RADIO", ["Radio kit: CHIRP and more"]),
     ("AI", ["AI engine and small models"]),
     ("DOWNTIME", ["Free movies", "Classic movies (US public domain)"]),
@@ -8770,7 +8815,7 @@ def pack_done(i):
 BG_DIR = os.path.join(DATA, "background")
 BG_STATE = os.path.join(BG_DIR, "state.json")
 BG_LOG = os.path.join(BG_DIR, "log.txt")
-BG_ASKS = {"spud-languages.sh", "spud-ai-kit.sh", "spud-diet-setup.sh"}   # these ask questions: run them where you can answer
+BG_ASKS = {"spud-languages.sh", "spud-ai-kit.sh", "spud-diet-setup.sh", "spud-mapdata.sh"}   # these ask questions: run them where you can answer
 
 
 def newer_nearby_line():
@@ -9636,6 +9681,9 @@ def map_kit_ok():
         and os.path.isdir(os.path.join(MAP_KIT, "fonts", "Noto Sans Regular"))
 
 
+PINS_FILE = os.path.join(DATA, "map-pins.json")
+PIN_KINDS = {"water": "Water", "camp": "Camp", "cache": "Cache", "hazard": "Hazard", "meet": "Meet-up spot", "other": "Pin"}
+
 MAP_HTML = r"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>SPUD Map</title>
 <link rel="stylesheet" href="/map/lib/maplibre-gl.css">
@@ -9648,9 +9696,17 @@ MAP_HTML = r"""<!doctype html><html><head><meta charset="utf-8">
 #cross:before,#cross:after{content:"";position:absolute;background:#d32f2f}#cross:before{left:10px;width:2px;height:22px}#cross:after{top:10px;height:2px;width:22px}
 #box{display:none;position:absolute;top:56px;left:8px;right:8px;background:#0b1a0bf0;color:#b9f6a0;padding:12px;border-radius:10px;z-index:3}
 #box input{width:100%;box-sizing:border-box;font-size:16px;padding:8px;margin:6px 0}
-#box button{background:#2e7d32;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:15px}</style></head>
+#box button{background:#2e7d32;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:15px}
+#lay{display:none;position:absolute;top:52px;right:8px;max-width:300px;max-height:70vh;overflow:auto;background:#0b1a0bf2;color:#b9f6a0;padding:10px 12px;border-radius:10px;z-index:3;font-size:15px}
+#lay h4{margin:8px 0 2px;color:#7CFC00;font-size:13px;text-transform:uppercase;letter-spacing:.5px}
+#lay label{display:flex;gap:8px;align-items:center;padding:5px 0}#lay input{width:20px;height:20px}
+#lay .sw{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid #fff;flex:none}
+#lay small{display:block;color:#8fbf80;font-size:12px}
+.maplibregl-popup-content{max-width:290px;max-height:55vh;overflow:auto;font-size:14px;line-height:1.35}
+.maplibregl-popup-content b.t{font-size:15px}.maplibregl-popup-content .k{color:#555}.maplibregl-popup-content .src{color:#777;font-size:11px;margin-top:6px}</style></head>
 <body><div id="map"></div><div id="cross"></div>
-<div id="bar"><a href="/">&larr; SPUD</a><select id="pick"></select><button id="me">Where am I?</button><button id="pin">Pin a spot</button></div>
+<div id="bar"><a href="/">&larr; SPUD</a><select id="pick"></select><button id="me">Where am I?</button><button id="pin">Pin a spot</button><button id="layb" style="display:none">Layers</button></div>
+<div id="lay"></div>
 <div id="where"></div>
 <div id="box"><div id="msg"></div><input id="ll" placeholder="53.5461, -113.4938" inputmode="decimal">
 <button id="go">Show it</button> <button id="close">Close</button></div>
@@ -9669,7 +9725,8 @@ function show(name, fit){
   map.getStyle().layers.filter(l=>l.source==="protomaps").forEach(l=>map.removeLayer(l.id));
   if(map.getSource("protomaps")) map.removeSource("protomaps");
   map.addSource("protomaps",{type:"vector",url:url,attribution:'<a href="https://openstreetmap.org">OpenStreetMap</a>, <a href="https://protomaps.com">Protomaps</a>'});
-  basemaps.layers("protomaps",basemaps.namedFlavor("light"),{lang:"en"}).forEach(l=>map.addLayer(l));
+  const under=map.getStyle().layers.find(l=>l.id.startsWith("ov-")||l.id.startsWith("pins-"));          // the basemap always goes under the layers
+  basemaps.layers("protomaps",basemaps.namedFlavor("light"),{lang:"en"}).forEach(l=>map.addLayer(l, under?under.id:undefined));
   if(fit){ const p=new pmtiles.PMTiles(BASE+"/map/data/"+encodeURIComponent(name)+".pmtiles"); protocol.add(p);
     p.getHeader().then(h=>{ const world=h.maxLon-h.minLon>300;
       if(!world) map.fitBounds([[h.minLon,h.minLat],[h.maxLon,h.maxLat]],{padding:20,duration:0});
@@ -9706,11 +9763,114 @@ let marker=null;
 function put(ll, text){ if(marker) marker.remove();
   marker=new maplibregl.Marker({color:"#d32f2f"}).setLngLat(ll).setPopup(new maplibregl.Popup().setText(text)).addTo(map);
   marker.togglePopup(); map.flyTo({center:ll,zoom:Math.max(map.getZoom(),13)}); }
-map.on("click",e=>{ new maplibregl.Popup().setLngLat(e.lngLat).setText(fmt(e.lngLat)+"  (tap and hold to copy)").addTo(map); });
+map.on("click",e=>{ if(pinClick(e)) return; if(ovClick(e)) return;
+  new maplibregl.Popup().setLngLat(e.lngLat).setText(fmt(e.lngLat)+"  (tap and hold to copy)").addTo(map); });
+// ---- your own pins: shared ones on every SpudNet map, "only on this SPUD" ones on this laptop's screen only
+const PK={water:["Water","#0288d1"],camp:["Camp","#2e7d32"],cache:["Cache","#6d4c41"],hazard:["Hazard","#d32f2f"],meet:["Meet-up spot","#f9a825"],other:["Pin","#455a64"]};
+let PINS=[], HERE=false;
+function pinsLoad(){ fetch("/map/pins",{cache:"no-store"}).then(r=>r.json()).then(d=>{ PINS=d.pins||[]; HERE=!!d.here;
+  const fc={type:"FeatureCollection",features:PINS.map(p=>({type:"Feature",geometry:{type:"Point",coordinates:[p.lon,p.lat]},
+    properties:{id:p.id,label:p.label,c:(PK[p.kind]||PK.other)[1],priv:p.private?1:0}}))};
+  if(map.getSource("pins")) map.getSource("pins").setData(fc);
+  else { map.addSource("pins",{type:"geojson",data:fc});
+    map.addLayer({id:"pins-dot",type:"circle",source:"pins",paint:{"circle-radius":8,"circle-color":["get","c"],"circle-stroke-color":["case",["==",["get","priv"],1],"#000","#fff"],"circle-stroke-width":2.5}});
+    map.addLayer({id:"pins-label",type:"symbol",source:"pins",layout:{"text-field":["get","label"],"text-font":["Noto Sans Regular"],"text-size":12,"text-offset":[0,1.3],"text-anchor":"top"},
+      paint:{"text-color":"#111","text-halo-color":"#fff","text-halo-width":1.6}}); }
+}).catch(()=>{}); }
+map.on("load",()=>{ pinsLoad(); setInterval(pinsLoad,20000); });
+function pinForm(ll){
+  ask("<b>Pin this spot</b> &nbsp;<small>"+ll.lat.toFixed(5)+", "+ll.lng.toFixed(5)+" (the red cross; move the map first, or type a position below)</small>"+
+    "<input id='pl' placeholder='Name it: Spring by the bridge' maxlength='60'>"+
+    "<select id='pk' style='width:100%;font-size:16px;padding:8px;margin:4px 0'>"+Object.keys(PK).map(k=>"<option value='"+k+"'>"+PK[k][0]+"</option>").join("")+"</select>"+
+    "<input id='pn' placeholder='Note (optional)' maxlength='400'>"+
+    (HERE?"<label style='display:flex;gap:8px;align-items:center;margin:4px 0'><input type='checkbox' id='pp' style='width:20px;height:20px'> Only on this SPUD (never shown over Wi-Fi: caches, private spots)</label>":
+          "<small>Everyone on this SpudNet sees your pin.</small>")+
+    "<div style='margin-top:6px'><button id='psave'>Save pin</button></div><hr style='border-color:#2e7d32'>Or type a latitude and longitude:");
+  document.getElementById("psave").onclick=()=>{
+    const m=document.getElementById("ll").value.match(/(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)/), at=m?{lat:+m[1],lng:+m[2]}:ll;
+    fetch("/map/pin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lat:at.lat,lon:at.lng,
+      label:document.getElementById("pl").value,kind:document.getElementById("pk").value,note:document.getElementById("pn").value,
+      private:!!(document.getElementById("pp")||{}).checked})}).then(r=>r.json()).then(d=>{
+        if(d.error){ msg.textContent=d.error; return; } box.style.display="none"; pinsLoad(); map.flyTo({center:[at.lng,at.lat]}); }); };
+}
+function pinClick(e){ if(!map.getLayer("pins-dot")) return false;
+  const f=map.queryRenderedFeatures([[e.point.x-10,e.point.y-10],[e.point.x+10,e.point.y+10]],{layers:["pins-dot"]});
+  if(!f.length) return false; const p=PINS.find(x=>x.id==f[0].properties.id); if(!p) return false;
+  const when=new Date(p.t*1000).toLocaleString();
+  const pop=new maplibregl.Popup({maxWidth:"300px"}).setLngLat([p.lon,p.lat]).setHTML("<b class='t'>"+esc(p.label)+"</b><div>"+esc((PK[p.kind]||PK.other)[0])+
+    (p.private?" &middot; only on this SPUD":" &middot; shared")+"</div>"+(p.note?"<div>"+esc(p.note)+"</div>":"")+
+    "<div class='k'>"+p.lat.toFixed(5)+", "+p.lon.toFixed(5)+"</div><div class='src'>added "+esc(when)+"</div>"+
+    (p.mine?"<button id='pdel' style='margin-top:6px;background:#b71c1c;color:#fff;border:0;border-radius:6px;padding:6px 10px'>Remove pin</button>":"")).addTo(map);
+  const b=document.getElementById("pdel");
+  if(b) b.onclick=()=>fetch("/map/pin/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:p.id})})
+    .then(r=>r.json()).then(d=>{ if(d.error){ pop.setText(d.error); return; } pop.remove(); pinsLoad(); });
+  return true; }
+// ---- Land and access layers (Get more > Map layers): rec sites, roads, parks, water, help, wildfire
+let OV=null; const OVON={};
+const OVSTY={
+ recsites:{c:"#2e7d32",layers:[{type:"circle",paint:{"circle-radius":["interpolate",["linear"],["zoom"],7,3,13,7],"circle-color":"#2e7d32","circle-stroke-color":"#fff","circle-stroke-width":1.5}}]},
+ roads:{c:"#8d5524",layers:[{type:"line",minzoom:7,layout:{"line-cap":"round"},paint:{"line-color":["case",["==",["get","fsr"],1],"#7b3f00","#a1887f"],
+        "line-width":["interpolate",["linear"],["zoom"],8,["case",["==",["get","fsr"],1],1.6,0.6],14,["case",["==",["get","fsr"],1],4,2]]}}]},
+ parks:{c:"#4caf50",layers:[{type:"fill",paint:{"fill-color":"#4caf50","fill-opacity":0.15}},{type:"line",paint:{"line-color":"#2e7d32","line-width":1.2}}]},
+ water:{c:"#1e88e5",layers:[{type:"circle",paint:{"circle-radius":5,"circle-color":"#1e88e5","circle-stroke-color":"#fff","circle-stroke-width":1.5}}]},
+ medical:{c:"#e53935",layers:[{type:"circle",paint:{"circle-radius":7,"circle-color":"#e53935","circle-stroke-color":"#fff","circle-stroke-width":2}}]},
+ responders:{c:"#ff6f00",layers:[{type:"circle",paint:{"circle-radius":6,"circle-color":["match",["get","k"],"police","#1a237e","fire","#ff6f00","ambulance","#c62828","#555"],"circle-stroke-color":"#fff","circle-stroke-width":1.5}}]},
+ air:{c:"#6a1b9a",layers:[{type:"circle",paint:{"circle-radius":6,"circle-color":"#6a1b9a","circle-stroke-color":"#fff","circle-stroke-width":1.5}}]},
+ osmwater:{c:"#0288d1",layers:[{type:"circle",paint:{"circle-radius":5.5,"circle-color":["match",["get","k"],"spring","#00acc1","tap","#1565c0","hut","#795548","shelter","#8d6e63","#0288d1"],"circle-stroke-color":"#fff","circle-stroke-width":1.5}}]},
+ osmcamp:{c:"#2e7d32",layers:[{type:"circle",paint:{"circle-radius":["interpolate",["linear"],["zoom"],7,3,13,7],"circle-color":"#2e7d32","circle-stroke-color":"#fff","circle-stroke-width":1.5}}]},
+ osmhelp:{c:"#e53935",layers:[{type:"circle",paint:{"circle-radius":6.5,"circle-color":["match",["get","k"],"medical","#e53935","police","#1a237e","fire","#ff6f00","ambulance","#c62828","air","#6a1b9a","#555"],"circle-stroke-color":"#fff","circle-stroke-width":1.5}}]},
+ cells:{c:"#7b1fa2",layers:[{type:"circle",paint:{"circle-radius":6,"circle-color":"#7b1fa2","circle-stroke-color":["case",["==",["get","low"],1],"#00e676","#fff"],"circle-stroke-width":["case",["==",["get","low"],1],3,1.5]}}]},
+ terrain:{c:"#8d6e63",layers:[{type:"line",minzoom:9,paint:{"line-color":"#8d6e63","line-opacity":0.7,"line-width":["case",["==",["get","major"],1],1.4,0.5]}},
+        {type:"symbol",minzoom:11,filter:["==",["get","major"],1],layout:{"symbol-placement":"line","text-field":["concat",["to-string",["get","m"]]," m"],"text-font":["Noto Sans Regular"],"text-size":11},paint:{"text-color":"#6d4c41","text-halo-color":"#fff","text-halo-width":1.5}}]},
+ fires:{c:"#ff3d00",layers:[{type:"fill",paint:{"fill-color":["case",["==",["get","out"],1],"#9e9e9e","#ff3d00"],"fill-opacity":0.35}},
+        {type:"line",paint:{"line-color":["case",["==",["get","out"],1],"#757575","#bf360c"],"line-width":1.5}}]}};
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function ovIds(id){ return (OVSTY[id]||{layers:[]}).layers.map((_,i)=>"ov-"+id+"-"+i); }
+function ovSet(id,on){ const L=OV.layers.find(l=>l.id==id); if(!L) return; OVON[id]=on;
+  try{ localStorage.setItem("spud-ov",JSON.stringify(OVON)); }catch(e){}
+  if(on && !map.getSource("ov-"+id)){
+    const att=esc(L.source||"Province of BC open data (OGL-BC)");
+    if(L.pmtiles) map.addSource("ov-"+id,{type:"vector",url:"pmtiles://"+BASE+"/map/layers/"+L.pmtiles,attribution:att});
+    else map.addSource("ov-"+id,{type:"geojson",data:"/map/layers/"+L.file,attribution:att});
+    (OVSTY[id]||{layers:[]}).layers.forEach((st,i)=>{ const lay=Object.assign({id:"ov-"+id+"-"+i,source:"ov-"+id},st);
+      if(L.pmtiles) lay["source-layer"]=id;
+      // areas at the bottom, roads above them, spots on top (so a tap finds the camp, not the road under it)
+      const rank=x=>/^ov-(parks|fires)/.test(x)?0:/^ov-(roads|terrain)/.test(x)?1:2, mine=rank(lay.id);
+      const above=map.getStyle().layers.find(l=>l.id.startsWith("ov-")&&rank(l.id)>mine);
+      map.addLayer(lay, above?above.id:(map.getLayer("pins-dot")?"pins-dot":undefined)); }); }
+  ovIds(id).forEach(l=>{ if(map.getLayer(l)) map.setLayoutProperty(l,"visibility",on?"visible":"none"); }); }
+function ovClick(e){ if(!OV) return false;
+  const ids=[].concat(...OV.layers.filter(l=>OVON[l.id]).map(l=>ovIds(l.id))).filter(l=>map.getLayer(l));
+  if(!ids.length) return false;
+  const pad=10, f=map.queryRenderedFeatures([[e.point.x-pad,e.point.y-pad],[e.point.x+pad,e.point.y+pad]],{layers:ids});
+  if(!f.length) return false;
+  const pri=x=>x.geometry.type.indexOf("Point")>=0?0:x.geometry.type.indexOf("Line")>=0?1:2;
+  f.sort((a,b)=>pri(a)-pri(b));
+  const lid=f[0].layer.id.split("-")[1], L=OV.layers.find(l=>l.id==lid)||{}, p=f[0].properties;
+  let h="<b class='t'>"+esc(p.name||(p.m!=null?p.m+" m above sea level":L.label))+"</b>"; if(p.m!=null) delete p.m;
+  Object.keys(p).forEach(k=>{ if(["name","fsr","k","out","heli","low","major"].includes(k)) return;
+    h+="<div><span class='k'>"+esc(k)+":</span> "+esc(p[k]).replace(/\n/g,"<br>")+"</div>"; });
+  h+="<div class='src'>"+esc(L.label||"")+" &middot; fetched "+esc(L.fetched||"?")+" &middot; "+esc(L.source||"Province of BC open data (OGL-BC)")+"</div>";
+  new maplibregl.Popup({maxWidth:"300px"}).setLngLat(e.lngLat).setHTML(h).addTo(map); return true; }
+fetch("/map/layers/layers.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>{
+  if(!d||!d.layers||!d.layers.length) return; OV=d;
+  let saved={}; try{ saved=JSON.parse(localStorage.getItem("spud-ov")||"{}"); }catch(e){}
+  const box=document.getElementById("lay"); let h="<b>Layers</b> <small>"+esc(d.area.label)+", "+d.area.km+" km around</small>", g="";
+  d.layers.forEach(l=>{ if(l.group!=g){ g=l.group; h+="<h4>"+esc(g)+"</h4>"; }
+    const old=l.id=="fires"?" <b style='color:#ff8a65'>as of "+esc(l.fetched)+"</b>":"";
+    h+="<label><input type='checkbox' data-id='"+l.id+"'><span class='sw' style='background:"+((OVSTY[l.id]||{}).c||"#999")+"'></span><span>"+
+       esc(l.label)+" ("+l.count+")"+old+"<small>"+esc(l.about||"")+"</small></span></label>"; });
+  h+="<small style='margin-top:8px'>Fetched "+esc(d.layers[0].fetched)+". Sources: "+esc(d.attribution||"Province of BC open data (OGL-BC)")+".</small>";
+  box.innerHTML=h; const b=document.getElementById("layb"); b.style.display="";
+  b.onclick=()=>{ box.style.display=box.style.display=="block"?"none":"block"; };
+  const go=()=>box.querySelectorAll("input").forEach(i=>{ i.onchange=()=>ovSet(i.dataset.id,i.checked);
+    if(saved[i.dataset.id]){ i.checked=true; ovSet(i.dataset.id,true); } });
+  if(map.loaded()) go(); else map.once("load",go);
+}).catch(()=>{});
 const box=document.getElementById("box"), msg=document.getElementById("msg");
 function ask(t){ msg.innerHTML=t; box.style.display="block"; }
 document.getElementById("close").onclick=()=>box.style.display="none";
-document.getElementById("pin").onclick=()=>ask("Type a latitude and longitude (from a GPS, a radio call, or a phone's compass app):");
+document.getElementById("pin").onclick=()=>pinForm(map.getCenter());
 document.getElementById("go").onclick=()=>{ const m=document.getElementById("ll").value.match(/(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)/);
   if(!m){ msg.textContent="Put two numbers, like: 53.5461, -113.4938"; return; }
   box.style.display="none"; put([+m[2],+m[1]], m[1]+", "+m[2]); };
@@ -9812,7 +9972,7 @@ def plant_items():
             if whole: label += "  - DAMAGED: left behind unless you tick it (see Tools > File health)"; on = False
             items.append(dict(key=key, label=label, group=group, pairs=pairs, on=on, skip=skip,
                               size=sum(du_follow(a) for a, _ in pairs)))
-    progs = [os.path.join(HERE, "spud.py")] + [p for pat in ("spud-*.sh", "spud-zim-skim.py", "spud-chirp.py", "spud-usbserial.py", "spud-tune.py", "txt2pdf.py",
+    progs = [os.path.join(HERE, "spud.py")] + [p for pat in ("spud-*.sh", "spud-zim-skim.py", "spud-chirp.py", "spud-usbserial.py", "spud-tune.py", "spud-mapdata.py", "txt2pdf.py",
                                                             "epub2pdf.py", "mobi2pdf.py", "SPUD-FIXING.md")
                                                for p in glob.glob(os.path.join(HERE, pat))]
     add("core", "SPUD itself (program and download scripts)", "SPUD", [(p, os.path.basename(p)) for p in progs])
@@ -9898,7 +10058,7 @@ def plant_items():
         add("map:" + m, f"Map: {m.replace('-', ' ')}", "Maps", [(os.path.join(MAP_DIR, m + ".pmtiles"), f"maps/{m}.pmtiles")])
     debs = os.path.join(HOME, "spud-debs")
     if glob.glob(os.path.join(debs, "*", "*.deb")):        # programs a SPUD with no internet can still install
-        add("debs", "Install files for extra programs (radio data: Fldigi, QSSTV; the Mac Wi-Fi driver)", "Programs", [(debs, "spud-debs")])
+        add("debs", "Install files for extra programs (radio data: Fldigi, QSSTV; router tools; the Mac Wi-Fi driver)", "Programs", [(debs, "spud-debs")])
     if os.path.isdir(SHELF_DIR):
         add("takeaway", "Take-away shelf (picture books, apps for phones)", "SpudNet",
             [(SHELF_DIR, os.path.relpath(SHELF_DIR, HOME))])
@@ -10412,6 +10572,14 @@ else say "Radio data programs: not installed (connect and run setup again)"; fi
 if command -v bt-network >/dev/null; then say "Bluetooth nodes: OK"
 elif [ $NET = yes ]; then sudo apt-get install -y bluez-tools >/dev/null && say "Bluetooth nodes: OK"
 else say "Bluetooth nodes: not installed (connect and run setup again)"; fi
+
+# Router tools (T > Use a router): a QR code to scan, and the name spud.local
+if command -v qrencode >/dev/null && command -v avahi-publish >/dev/null; then say "Router tools: OK"
+elif [ $NET = yes ]; then sudo apt-get install -y qrencode avahi-utils >/dev/null && say "Router tools: OK"
+elif ls "$H"/spud-debs/router/*.deb >/dev/null 2>&1; then
+  sudo apt-get install -y --no-download "$H"/spud-debs/router/*.deb >/dev/null 2>&1 && say "Router tools: OK (from the stick)" \
+    || say "Router tools: not installed (connect and run setup again)"
+else say "Router tools: not installed (Use a router still shows the address in text)"; fi
 
 [ -x "$H/llama-vulkan/llama-server" ] && say "AI engine: here" || say "AI engine: not planted (SPUD still searches without it)"
 
@@ -12890,7 +13058,7 @@ def nearby_spud(sweep=True):
 
 # ---------------------------------------------------------------- UI
 # ---------------------------------------------------------------- Tools (T): the jobs that used to need the terminal
-SPUD_VERSION = "2026-12-22.209"        # date.build: bump with every release (updates compare it)
+SPUD_VERSION = "2026-12-22.213"        # date.build: bump with every release (updates compare it)
 BOOK_TYPES = {".epub": "EPUB", ".mobi": "KINDLE", ".azw": "KINDLE", ".azw3": "KINDLE", ".prc": "KINDLE", ".pdf": "PDF", ".txt": "TEXT", ".html": "WEB PAGE", ".htm": "WEB PAGE", ".docx": "WORD"}
 INBOX_DIRS = [os.path.join(HOME, "Downloads"), os.path.join(HOME, "Desktop")]
 if IS_ANDROID:            # where Android's browser saves: the phone's own Download folder (Termux reaches it through ~/storage)
@@ -13151,6 +13319,8 @@ def update_candidates():
             if m.endswith("/"): continue
             parts = m.split("/"); base = DUP.sub("", parts[-1])
             if len(parts) >= 2 and parts[-2] == "spud-knowledge" and base.endswith((".md", ".csv", ".json.gz")): key = "spud-knowledge/" + base
+            elif len(parts) >= 3 and parts[-3] == "spud-debs" and parts[-2] == "router" and base.endswith(".deb"):
+                key = "spud-debs/router/" + base            # small install files for the router tools, kept for offline SPUDs
             elif SPUD_FILES.match(base): key = base
             else: continue
             found[key] = {"key": key, "zip": zp, "member": m, "mtime": os.path.getmtime(zp),
@@ -13169,7 +13339,7 @@ def update_candidates():
             it["data"] = (zipfile.ZipFile(it["zip"]).read(it["member"]) if "zip" in it else open(it["path"], "rb").read())
         except Exception:
             continue
-        it["target"] = os.path.join(HOME, it["key"]) if it["key"].startswith("spud-knowledge/") else os.path.join(HERE, it["key"])
+        it["target"] = os.path.join(HOME, it["key"]) if it["key"].startswith(("spud-knowledge/", "spud-debs/")) else os.path.join(HERE, it["key"])
         try: old = open(it["target"], "rb").read()
         except OSError: old = None
         it["status"] = "new" if old is None else "same" if old == it["data"] else "changed"
@@ -13188,7 +13358,7 @@ def spud_checks(lib):
     def warn(label, val, how): L.append(f"  !!    {label}: {val}"); P.append(f"{label}: {how}")
     L.append("SPUD")
     ok("Version", f"{SPUD_VERSION}, running from {HERE}")
-    need = ["txt2pdf.py", "epub2pdf.py", "spud-zim-skim.py"] + list(dict.fromkeys(p[2] for p in PACKS))
+    need = ["txt2pdf.py", "epub2pdf.py", "spud-zim-skim.py", "spud-mapdata.py"] + list(dict.fromkeys(p[2] for p in PACKS))
     missing = [n for n in need if not find_script(n)]
     if missing: warn("Helper scripts", "missing " + ", ".join(missing), "Tools > Install an update, with the latest SPUD bundle in Downloads.")
     else: ok("Helper scripts", f"all {len(need)} here")
@@ -14474,8 +14644,85 @@ class UI:
         port = getattr(getattr(self, "net", None), "port", None)
         return "http://localhost" + ("" if port in (80, None) else f":{port}")
 
-    def do_share(self, local=False):
-        """local=True: the library with pictures on this laptop's own browser, no hotspot."""
+    def tool_router(self):
+        T = "Use a router"
+        if IS_ANDROID:
+            self.pager(T, "On a phone or tablet this is how SpudNet already works: join the router's Wi-Fi, start the\n"
+                       "node (W), and other phones on that Wi-Fi open the address it shows.\n\n"
+                       "Guide: SpudNet > notes > router-setup (tips, a repeater, and powering the router)."); return
+        addrs = router_addrs()
+        running = getattr(self, "kiwix", None) and self.kiwix.poll() is None and getattr(self, "net", None)
+        if not addrs:
+            k = self.say(T, "This laptop isn't on a router's network yet.\n\n"
+                         "1. Join the router: Tools > Wi-Fi: join a network, or plug in a network cable.\n"
+                         "   (A network cable is best: the laptop's Wi-Fi stays free, and it's faster.)\n"
+                         "2. Come back here.\n\n"
+                         "The router guide (tips, a repeater, fixed address, powering it) is in the notes: router-setup.\n\n"
+                         "G  open the guide now", "g")
+            if k == "g": self.open_note("router-setup")
+            return
+        if not (shutil.which("qrencode") and shutil.which("avahi-publish")):
+            kept = glob.glob(os.path.join(HOME, "spud-debs", "router", "*.deb"))
+            k = self.say(T, "Two small free tools make this better: a QR code people scan with a phone camera, and the\n"
+                         "name spud.local so iPhones, Macs and Windows find SPUD without typing numbers.\n\n"
+                         + ("I  install them from the files kept on this SPUD (no internet needed)\n" if kept else
+                            "I  install them now (needs internet; about 1 MB, and their install files are kept so\n"
+                            "   SPUDs you plant from this one get them with no internet)\n") +
+                         "Enter  go on without them (the address still shows in text)", "i\n")
+            if k == "i":
+                if kept: cmd = 'sudo apt-get install -y --no-download "$HOME"/spud-debs/router/*.deb'
+                else: cmd = ('sudo apt-get install -y qrencode avahi-utils && D="$HOME/spud-debs/router" && mkdir -p "$D" && cd "$D" && '
+                             'for p in qrencode libqrencode4 avahi-utils avahi-daemon libavahi-client3 libavahi-common3 libavahi-common-data libavahi-core7; do '
+                             'apt-get download "$p" >/dev/null 2>&1; done; echo; echo "Kept for other SPUDs: $(ls "$D" | wc -l) files in ~/spud-debs/router"')
+                self.run_outside("Installing the router tools", ["bash", "-c", cmd])
+        if running and not getattr(self, "share_router", False):
+            if self.say(T, "SpudNet is already on (hotspot or laptop-only). Switch to the router instead?\n\nY  switch", "y") != "y": return
+            self.kiwix.terminate(); self.kiwix = None; self.net.stop(); self.net = None
+            sh(["nmcli", "connection", "down", "Hotspot"])
+        elif running:
+            return self.router_show(self.net.port)
+        self.do_share(router=True)
+
+    def open_note(self, name):
+        """A note from spud-knowledge in the reader, as easy-to-read text."""
+        f = next((os.path.join(d, name + ".md") for d in KNOW_DIRS if os.path.exists(os.path.join(d, name + ".md"))), None)
+        if not f: self.pager(name, "That note isn't on this SPUD: Tools > Install an update."); return
+        self.pager(name.replace("-", " ").title(), note_for_reading(open(f, encoding="utf-8", errors="replace").read()))
+
+    def router_stop(self):
+        p = getattr(self, "mdns", None)
+        if p and p.poll() is None: p.terminate()
+        self.mdns = None; self.share_router = False
+
+    def router_show(self, port):
+        """SpudNet is on over the router: the address in big letters, a code to scan, and spud.local."""
+        T = "Use a router"
+        self.share_router = True; self.mood = "happy"
+        addrs = router_addrs()
+        urls = [f"http://{a}" + ("" if port == 80 else f":{port}") for a in addrs]
+        if shutil.which("avahi-publish") and addrs and not (getattr(self, "mdns", None) and self.mdns.poll() is None):
+            try:                              # "spud.local" for iPhones, Macs, Windows and Linux (Android: hit and miss)
+                self.mdns = subprocess.Popen(["avahi-publish", "-a", "-R", "spud.local", addrs[0]],
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError: self.mdns = None
+        named = getattr(self, "mdns", None) is not None and port == 80
+        qr = ""
+        if shutil.which("qrencode") and urls:
+            qr = subprocess.run(["qrencode", "-t", "UTF8i", "-m", "1", urls[0]], capture_output=True, text=True).stdout
+        self.status = "SpudNet on the router: " + (urls[0] if urls else "?") + ("  (or spud.local)" if named else "")
+        self.pager(T, "SPUDNET IS ON, OVER THE ROUTER\n\n"
+                   "Phones and laptops: join the router's Wi-Fi, then open\n\n"
+                   + "".join(f"      {u}\n" for u in urls) +
+                   ("\n   or just   http://spud.local   (iPhones, Macs, Windows, Linux; Android: use the numbers)\n" if named else "") +
+                   ("\nScan this with a phone camera:\n\n" + qr if qr else
+                    "\n(For a code people can scan, while online:  sudo apt install qrencode)\n") +
+                   "\nMake it spudnet.net for everyone, and keep the numbers from changing: the router guide\n"
+                   "(notes: router-setup) shows the one line to add on GL.iNet and other OpenWrt routers.\n\n"
+                   "W on the main menu stops sharing.")
+
+    def do_share(self, local=False, router=False):
+        """local=True: the library with pictures on this laptop's own browser, no hotspot.
+        router=True: SpudNet for everyone on the Wi-Fi router this laptop is joined to (no hotspot of its own)."""
         if not kiwix_bin():
             self.mood = "shrug"; self.pager("Share on Wi-Fi", "kiwix-serve is not installed.\n\nWhile online, run:\n  sudo apt install kiwix-tools"); return
         zims = [p for d in ZIM_DIRS for p in glob.glob(os.path.join(d, "*.zim"))]
@@ -14488,14 +14735,15 @@ class UI:
             self.kiwix.terminate(); self.kiwix = None
             if getattr(self, "net", None): self.net.stop(); self.net = None
             sh(["nmcli", "connection", "down", "Hotspot"])
-            self.share_local = False
+            self.share_local = False; self.router_stop()
             self.status = "Sharing stopped"; return
         if running:                               # was laptop-only; W now adds the Wi-Fi for phones
             self.kiwix.terminate(); self.kiwix = None; self.net.stop(); self.net = None
         self.share_local = local
         title = "Library with pictures" if local else "Share on Wi-Fi"
-        self.busy(title, "Starting the library server..." if local else "Starting hotspot and library server...")
-        hs = subprocess.CompletedProcess([], 0, "", "") if (local or IS_ANDROID) else hotspot_up()
+        if router: title = "Use a router"
+        self.busy(title, "Starting the library server..." if (local or router) else "Starting hotspot and library server...")
+        hs = subprocess.CompletedProcess([], 0, "", "") if (local or router or IS_ANDROID) else hotspot_up()
         # A library server left behind by a SPUD that closed without Q (window shut, Ctrl+C, crash) holds the port.
         subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "kiwix-serve"], capture_output=True)
         time.sleep(0.5)
@@ -14529,6 +14777,7 @@ class UI:
             return
         if getattr(self, "net", None): self.net.stop()           # the Map tool may have started it for this laptop
         self.net = SpudNet(self.lib, self.ai); port = self.net.start()
+        if router: return self.router_show(port)
         net_url = f"http://{ip}" + ("" if port == 80 else f":{port}") if port else None
         named = port == 80 and os.path.exists(SPUD_DNS)        # friendly name works only with the DNS setup
         if IS_ANDROID and not local:
@@ -15487,6 +15736,8 @@ class UI:
              ("stealth", "Stealth mode", "SPUD goes quiet: hidden Wi-Fi, dim red screen, no beeps (or Z)"),
              ("bt", "Bluetooth nodes", "a quiet short-range link between SPUD laptops, no Wi-Fi"),
              ("wifi", "Wi-Fi: join a network", "see networks in range, join one, forget one, Wi-Fi on or off"),
+             ("router", "Use a router: SpudNet over a Wi-Fi router", "a router up high (and a repeater) covers a whole camp: "
+              "phones scan a code or type spud.local. Tips and router power in the guide"),
              ("btdev", "Bluetooth devices", "headphones, speakers, keyboards, mice, phones: find, pair, connect"),
              ("web", "Web browser", "SpudNet, the archives, or any address; works even with no desktop"),
              ("chat", "Live chat", "talk with phones on SPUD's Wi-Fi and other SPUDs, like old IRC"),
@@ -15891,7 +16142,7 @@ class UI:
         self.run_outside(f"Updating from the SPUD at {base}", ["bash", "-c", f"curl -fsS {shlex.quote(base + '/get')} | sh"])
 
     TOOL_GROUPS = [("EMERGENCY AND TALKING", ["warn", "checkin", "chat", "network", "stealth", "bt"]),
-                   ("CONNECT AND BROWSE", ["wifi", "btdev", "web"]),
+                   ("CONNECT AND BROWSE", ["wifi", "router", "btdev", "web"]),
                    ("MOVE FILES BETWEEN DEVICES", ["drop", "wifiget", "pocket", "tablet"]),
                    ("BOOKS AND FILES", ["add", "gather", "shelf", "index", "ocr", "find", "dupes"]),
                    ("MAPS, MOVIES AND MUSIC", ["map", "media", "phone"]),
@@ -18825,6 +19076,11 @@ Exec={py} {me} --potato off
         open(p_, "w").write(entry); os.chmod(p_, 0o755)
     sh(["update-desktop-database", apps])
     return icon, paths + [run] + install_guide()
+
+def router_addrs():
+    """This laptop's addresses on a router's network: not its own hotspot, Bluetooth hub, or itself."""
+    return [i for i in my_ips() if not i.startswith(("127.", "10.42.", "10.43.", "169.254.")) and ":" not in i]
+
 
 def my_ips():
     import socket
