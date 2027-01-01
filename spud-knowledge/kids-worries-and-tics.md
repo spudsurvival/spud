@@ -66,4 +66,4 @@ called "habit reversal") that a trained therapist can teach, and doctors can loo
 
 Check against: NIMH "Children and Mental Health: Is This Just a Stage?", SAMHSA "Tips for Talking With and
 Helping Children and Youth Cope After a Disaster", NINDS "Tourette Syndrome" fact sheet, CDC "Tics and Tourette
-Syndrome". All on the Kids shelf when the Homestead and Mind and heart pack has run.
+Syndrome". The NIMH, SAMHSA and CDC ones are on the Kids shelf when the Homestead and Mind and heart pack has run.

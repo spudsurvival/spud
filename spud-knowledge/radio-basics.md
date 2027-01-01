@@ -4,7 +4,7 @@
 
 | What | Frequency or channel | Notes |
 | --- | --- | --- |
-| Weatheradio Canada | 162.400 to 162.550 MHz (WX1 to WX7) | Official weather and emergency alerts. Listen only. |
+| Weather radio (WX1 to WX7) | 162.400 to 162.550 MHz | **Canada shut Weatheradio down on March 16, 2026: silent in Canada.** Near the US border you may still hear a US NOAA station faintly, outside on high ground. See forecast-the-weather. |
 | Highway and trucking (LADD) | LADD1 154.100, LADD2 158.940, LADD3 154.325, LADD4 173.370 | LADD 2 and 3 are BC/North only, not Alberta. |
 | Alberta wide channels | ABW1 to ABW6 in the channel file | Common in Alberta oil and gas country. |
 | BC resource roads | RR01 to RR35, loading LD01 to LD14 | The road sign at the entrance tells you which RR channel. |
@@ -16,6 +16,38 @@
 
 The full Alberta and BC road channel list is on this stick: `AB_BC_Road_Channels_CHIRP.csv`
 (66 channels, with the legal area for each in the comment column).
+
+## Where does emergency traffic actually go? (Canada)
+
+There is no single public "emergency channel" that a Baofeng can hear. In much of
+BC and Alberta, police, and often ambulance and fire, use digital radio systems
+that are frequently encrypted, so a scanner or Baofeng hears nothing. What you
+**can** hear, and what people actually use when things go wrong:
+
+| Where | What | In SPUD's lists |
+| --- | --- | --- |
+| **Local ham repeaters** | The best bet. Clubs run linked repeaters that are monitored much of the time, and ham emergency groups (ARES and similar) run their nets on them. Listening is legal for anyone. | Not shipped: they're different everywhere. Look yours up on repeaterbook.com (or its app) before you go, and bring them in with the radio page's "Bring in a channel list". |
+| **2 m calling 146.520 / 70 cm 446.000** | Where hams call when there's no repeater. | Canada_Listen |
+| **Marine ch 16 (156.800)** | Distress and calling on lakes, rivers and the coast. | Canada_Listen (listen only) |
+| **Road and resource channels** | Truckers and crews know what's happening on the road right now. | AB_BC_Road_Channels |
+| **FRS/GMRS ch 1 and 3** | Families and campers with walkie-talkies. | FRS_GMRS_Channels |
+| **AM and FM broadcast** | Official emergency alerts (Alert Ready). AM carries far at night. | Your radio's FM band, a car radio |
+
+Search and rescue teams use their own licensed channels, which differ by team.
+Ask your local SAR group or check radioreference.com for your area, and add them
+as listen-only.
+
+**In a real emergency, to reach a ham:** on a repeater, wait for a gap and say
+"break, break" or "emergency" and your situation. Without a licence, do this only
+when life is at risk.
+
+## Antenna: the cheapest range upgrade
+
+The stubby antenna that comes with a Baofeng is weak. A longer whip (about 15
+inches, Nagoya NA-771 style, sold for Baofeng: those are labelled
+SMA-female. Kenwood and Yaesu handhelds use the other kind, SMA-male) often doubles usable range. Height matters even more: standing on a
+hill or a truck roof beats any antenna upgrade. A mag-mount antenna on a vehicle
+roof with a cable to the radio is better again.
 
 ## Is it legal to transmit?
 

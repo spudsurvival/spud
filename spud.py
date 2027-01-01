@@ -2147,7 +2147,7 @@ class AskLine:
                 job["answer"] = "The AI is switched off on the SPUD laptop, so nothing can look at photos right now."; return
             if not self.ai.vision:
                 job["answer"] = ("The AI that's running can't see pictures. On the SPUD laptop, press M and pick a model "
-                                 "that has its vision file next to it (like Qwen 3.6 or MedGemma), then try again. "
+                                 "that has its vision file next to it (like Gemma 4 from Get more > AI, Qwen 3.6 or MedGemma), then try again. "
                                  "Phones and tablets with little memory run the AI without its eyes.")
                 return
             job["state"] = "looking"
@@ -6824,10 +6824,10 @@ def note_for_reading(t):
 
 
 PAPER_NOTES = ["quick-reference", "radio-call-for-help", "symptom-map", "mind-and-heart", "kids-worries-and-tics", "solar-off-grid", "field-expedient", "radio-basics",
-               "alberta-bc-local", "morse-code", "sign-language"]
+               "alberta-bc-local", "morse-code", "sign-language", "forecast-the-weather", "rv-repair"]
 
 
-def paper_items():
+def paper_items(plan_too=True):
     """The paper pack as (kind, text) lines: 'h1' starts a page, 'h2' a heading, 't' monospaced body text."""
     def find(n): return next((os.path.join(d, n) for d in KNOW_DIRS if os.path.exists(os.path.join(d, n))), None)
     items = []
@@ -6878,14 +6878,14 @@ def paper_items():
                         items.append(("t", head + wrapped[0]))
                         items += [("t", " " * len(head) + w) for w in wrapped[1:]]
                 except (OSError, ValueError): pass
-    plan = find("my-plan-FILL-IN.md")
+    plan = find("my-plan-FILL-IN.md") if plan_too else None
     if plan:
         try: md(open(plan, errors="replace").read())
         except OSError: pass
     return items
 
 
-def paper_pdf(path):
+def paper_pdf(path, plan_too=True):
     """Write the paper pack as a PDF any printer takes (standard library only): Helvetica headings, Courier body so
     tables line up, every note on a new page, page numbers. Returns the number of pages."""
     import zlib
@@ -6902,7 +6902,7 @@ def paper_pdf(path):
             ("F1", 12, M, H - 170, f"Printed {when} from {node_name()}. For when every battery is dead."),
             ("F1", 12, M, H - 188, "Keep it dry (a zip bag) in the go-bag, next to the radio."),
             ("F2", 14, M, H - 230, "Inside")]
-    items = paper_items()
+    items = paper_items(plan_too)
     toc = [t for k, t in items if k == "h1"]
     for i, t in enumerate(toc): cur.append(("F1", 12, M + 10, H - 254 - i * 17, f"{i + 1}.  {t}"))
     cur.append(("F1", 10, M, M + 20, "For anything you eat, take, or do to a body: check the book named under each section when you can."))
@@ -7901,9 +7901,16 @@ q.addEventListener('input',function(){var t=q.value.trim().toLowerCase();
                       "from a car, batteries or solar</small></a>"),
                  note("power-from-salvage", "<a class='btn' href='/notes/power-from-salvage'>Power from salvage<small>no grid, no kit: "
                       "power from what's lying around</small></a>")])
+             + section("REPAIR", [
+                 note("rv-repair", "<a class='btn' href='/notes/rv-repair'>&#128295; RV and camper repair<small>find the fault "
+                      "by symptom: water heater, fridge, furnace, 12 V, slides, generator</small></a>"),
+                 "<a class='btn' href='/books?q=RV+and+camper'>RV service manuals<small>the makers' own manuals (Get more > "
+                 "RV and camper repair)</small></a>" if _has(os.path.join(SB, "RV and camper", "*", "*.pdf")) else ""])
              + section("RADIO", [
                  "<a class='btn' href='/radio'>&#128251; Program a radio<small>put channels on a radio from this phone (the cable goes "
-                 "in the SPUD laptop), and edit channel lists</small></a>"])
+                 "in the SPUD laptop), and edit channel lists</small></a>",
+                 note("forecast-the-weather", "<a class='btn' href='/notes/forecast-the-weather'>&#9925; Forecast the weather yourself"
+                      "<small>Canada's weather radio is gone: barometer, clouds and wind give you a day's warning</small></a>")])
              + section("DOWNTIME", [
                  "<a class='btn' href='/games'>&#127922; Games<small>chess, checkers, sea battle, solitaire, cribbage, euchre, Yahtzee, trivia, "
                  "snakes and ladders and more: play together on your phones</small></a>",
@@ -7928,12 +7935,17 @@ q.addEventListener('input',function(){var t=q.value.trim().toLowerCase();
 
     def books(self, h):
         shelves = {k: v for k, v in self.lib.shelves().items() if k.split(" / ")[0].lower() not in WIFI_HIDDEN}
+        want = urllib.parse.parse_qs(urllib.parse.urlsplit(h.path).query).get("q", [""])[0].strip().lower()
+        if want and any(k.lower().startswith(want) for k in shelves):      # /books?q=RV and camper: just that shelf, open
+            shelves = {k: v for k, v in shelves.items() if k.lower().startswith(want)}
         def ul(names):
             return "<ul>" + "".join(f"<li><a href='/books/{urllib.parse.quote(n)}.pdf'>{_esc(n.replace('_', ' '))}</a>"
                                     f" <a href='/listen/{urllib.parse.quote(n)}' title='Listen to it' style='text-decoration:none'>&#128266;</a></li>"
                                     for n in names) + "</ul>"
         if len(shelves) > 1:
-            body = "".join(f"<details><summary><b>{_esc(k)}</b> ({len(v)})</summary>{ul(v)}</details>" for k, v in shelves.items())
+            body = "".join(f"<details{' open' if want else ''}><summary><b>{_esc(k)}</b> ({len(v)})</summary>{ul(v)}</details>"
+                           for k, v in shelves.items())
+            if want: body += "<p class='meta'><a href='/books'>All books</a></p>"
         else:
             body = ul([n for v in shelves.values() for n in v]) if shelves else "<ul><li>No books found.</li></ul>"
         self.page(h, "Books", "<p class='meta'>Tap a shelf, then a book. Big ones take a moment over Wi-Fi. "
@@ -8305,7 +8317,7 @@ q.addEventListener('input',function(){var t=q.value.trim().toLowerCase();
     def eyes_form(self, h):
         if not ai_up(): note = "<p class='warn'>The AI is off on the SPUD laptop: photos can't be looked at right now.</p>"
         elif not self.ai.vision: note = ("<p class='warn'>The AI that's running can't see pictures. On the SPUD laptop: "
-                                         "M, and pick a model with a vision file (like Qwen 3.6 or MedGemma).</p>")
+                                         "M, and pick a model with a vision file (like Gemma 4 from Get more > AI, Qwen 3.6 or MedGemma).</p>")
         else: note = ""
         self.page(h, "Ask with a photo", note + EYES_HTML)
     def eyes_post(self, h):
@@ -8691,6 +8703,9 @@ PACKS = [
      "spud-military.sh", ["--armypubs", GETMORE_TMP, "--auto"],
      lambda: os.path.exists(os.path.join(DATA, "armypubs-done")),     # it shares the Military shelf, so it leaves a mark
      "downloads 7.7 GB, keeps a part"),
+    ("RV and camper repair", "the makers' service manuals: Suburban and Atwood water heaters and furnaces, Dometic and "
+     "Norcold fridges, Dometic air conditioners, Lippert slides, WFCO converters, Onan generators",
+     "spud-rv.sh", [], lambda: _has(os.path.join(SB, "RV and camper", "*", "*.pdf")), "73 MB"),
     ("AI engine and small models", "the AI that answers questions in plain words, from your library. It looks at this "
      "machine and recommends the right models (phones, potatoes, gaming laptops); Enter takes them", "spud-ai-kit.sh", [],
      lambda: (_has(os.path.join(HOME, "llama-vulkan", "*")) or bool(shutil.which("llama-server")))
@@ -8701,7 +8716,7 @@ PACKS = [
 PACK_GROUPS = [
     ("ESSENTIALS: medicine and survival", ["Military medicine manuals", "Army survival manuals", "Army hand-and-arm signals",
      "Sign language pictures", "Homestead, and Mind and heart", "Borden medical textbooks (skimmed)", "Army publications (skimmed)"]),
-    ("LEARN AND LIVE", ["Cookbooks", "School and kids' library", "Languages", "Faith", "Big library (for SSDs)"]),
+    ("LEARN AND LIVE", ["RV and camper repair", "Cookbooks", "School and kids' library", "Languages", "Faith", "Big library (for SSDs)"]),
     ("MAPS", ["Maps: Alberta and BC"]),
     ("RADIO", ["Radio kit: CHIRP and more"]),
     ("AI", ["AI engine and small models"]),
@@ -10479,6 +10494,8 @@ ROOTDISK=/dev/$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null | head -1
 [ "$DISK" = "$ROOTDISK" ] && die "$DISK is the drive you're running from."
 TRAN=$(lsblk -dno TRAN "$DISK" 2>/dev/null); RM=$(lsblk -dno RM "$DISK" 2>/dev/null | tr -d ' ')
 BOX="${6:-}"                       # "box": this computer's own drive becomes the SPUD (asked for on purpose)
+START_DIR="${7:-}"                 # a folder of files for a small "SPUD-START" part Windows and Macs can open (welcome, notes)
+[ "$SYS_GB" -gt 0 ] && START_DIR=""                    # a split SPUD already has its big Windows part for that
 if [ "$BOX" = box ]; then
   [ "$TRAN" = usb ] && die "$DISK is a USB drive; use the normal Plant for that."
 else
@@ -10513,7 +10530,7 @@ ok="$(echo "$ok" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
 
 say "Wiping and partitioning"
 for p in $(lsblk -lnpo NAME "$DISK" | tail -n +2); do umount "$p" 2>/dev/null; done
-P3=""
+P3=""; PS="${SPUD_TEST_START_PART:-}"
 if [ -n "${SPUD_TEST_PARTS:-}" ]; then read -r P1 P2 P3 <<< "$SPUD_TEST_PARTS"
 else
   wipefs -aq "$DISK" || die "Couldn't wipe $DISK."
@@ -10521,18 +10538,30 @@ else
   # part's type doesn't, so Windows never offers to "format" it)
   if [ "$SYS_GB" -gt 0 ]; then
     printf 'label: gpt\nsize=1GiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="SPUDBOOT"\nsize=%sGiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="SPUD-SYSTEM"\ntype=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="SPUD"\n' "$SYS_GB"
+  elif [ -n "$START_DIR" ]; then
+    # Boot + Linux system + a 1 GB "SPUD-START" at the end: the only part Windows and Macs see, with the welcome
+    # page (how to start SPUD) and the notes as a PDF. Everything else stays in Linux's sturdier ext4.
+    TOTAL_MIB=$(( $(blockdev --getsize64 "$DISK") / 1048576 ))
+    printf 'label: gpt\nsize=1GiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="SPUDBOOT"\nsize=%sMiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="SPUD"\ntype=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name="SPUD-START"\n' "$(( TOTAL_MIB - 1024 - 1024 - 8 ))"
   else
     printf 'label: gpt\nsize=1GiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="SPUDBOOT"\ntype=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="SPUD"\n'
   fi | sfdisk -q --wipe always "$DISK" >/dev/null || die "Couldn't partition $DISK."
   partprobe "$DISK" 2>/dev/null; udevadm settle 2>/dev/null; sleep 2
   P1=$(lsblk -lnpo NAME "$DISK" | sed -n 2p); P2=$(lsblk -lnpo NAME "$DISK" | sed -n 3p)
   [ "$SYS_GB" -gt 0 ] && P3=$(lsblk -lnpo NAME "$DISK" | sed -n 4p)
+  [ -n "$START_DIR" ] && PS=$(lsblk -lnpo NAME "$DISK" | sed -n 4p)
   [ -b "$P1" ] && [ -b "$P2" ] || die "The new partitions didn't appear. Unplug the drive, plug it in, and try again."
+  [ -n "$START_DIR" ] && { [ -b "$PS" ] || die "The SPUD-START part didn't appear. Unplug the drive, plug it in, and try again."; }
   [ "$SYS_GB" -gt 0 ] && { [ -b "$P3" ] || die "The Windows part didn't appear. Unplug the drive, plug it in, and try again."; }
 fi
+say "Formatting (a minute or two; quiet while it works)"
 mkfs.vfat -F 32 -n SPUDBOOT "$P1" >/dev/null || die "Couldn't format the boot partition."
-mkfs.ext4 -q -F -L SPUD "$P2" || die "Couldn't format the system partition."
+# nodiscard: don't ask the stick to clear every block first. The drive was just wiped, and cheap USB sticks can
+# sit silent for many minutes doing it (it looked frozen). lazy_itable_init: finish the rest on first boot.
+mkfs.ext4 -q -F -E nodiscard,lazy_itable_init=1 -L SPUD "$P2" || die "Couldn't format the system partition."
+[ -n "$START_DIR" ] && { mkfs.vfat -F 32 -n SPUD-START "$PS" >/dev/null || die "Couldn't format the SPUD-START part."; }
 if [ -n "$P3" ]; then
+  say "Formatting the part Windows can read"
   mkfs.exfat -L SPUD "$P3" >/dev/null || die "Couldn't format the Windows part."
   mkdir -p "$SHARE_TMP"
   mount -t exfat -o "uid=${OWNER%%:*},gid=${OWNER##*:},umask=022" "$P3" "$SHARE_TMP" || die "Couldn't open the Windows part."
@@ -10613,11 +10642,20 @@ echo; echo "== Privacy sweep of the new SPUD"
 SWEEP="$(dirname "$0")/sweep.sh"; [ -f "$SWEEP" ] && bash "$SWEEP" "$T" || true
 sync
 if [ -n "$P3" ]; then echo "Windows part: $(df -h --output=used "$SHARE_TMP" | tail -1 | xargs) used, $(df -h --output=avail "$SHARE_TMP" | tail -1 | xargs) free"; umount "$SHARE_TMP"; fi
+if [ -n "$START_DIR" ]; then
+  say "Filling SPUD-START (what Windows and Macs see: the welcome page and the notes)"
+  ST=/mnt/spud-fresh-start; mkdir -p "$ST"
+  if mount -t vfat "$PS" "$ST"; then
+    cp -r "$START_DIR"/. "$ST"/ || echo "!! Couldn't copy everything onto SPUD-START. The SPUD itself is fine."
+    sync; umount "$ST"
+  else echo "!! Couldn't open SPUD-START. The SPUD itself is fine; it just won't greet Windows users."; fi
+fi
 [ -n "${SPUD_TEST_ESP_DIR:-}" ] || umount "$T/boot/efi"
 umount "$T"
 echo
 echo "FRESH SPUD READY on $DISK."
 [ -n "$P3" ] && echo "On Windows it shows up as a drive called SPUD: books (PDF), archives (open with Kiwix), maps, AI models (LM Studio)."
+[ -n "$START_DIR" ] && echo "On Windows or a Mac it shows up as a small drive called SPUD-START: the welcome page (how to start SPUD) and the notes."
 echo "Boot a laptop from it (boot menu: usually F12, F11, F9 or Esc at power-on; Secure Boot must be off)."
 echo "Log in: spud / spud. A 'Finish SPUD setup' icon checks everything once."
 '''
@@ -12852,7 +12890,7 @@ def nearby_spud(sweep=True):
 
 # ---------------------------------------------------------------- UI
 # ---------------------------------------------------------------- Tools (T): the jobs that used to need the terminal
-SPUD_VERSION = "2026-12-22.201"        # date.build: bump with every release (updates compare it)
+SPUD_VERSION = "2026-12-22.209"        # date.build: bump with every release (updates compare it)
 BOOK_TYPES = {".epub": "EPUB", ".mobi": "KINDLE", ".azw": "KINDLE", ".azw3": "KINDLE", ".prc": "KINDLE", ".pdf": "PDF", ".txt": "TEXT", ".html": "WEB PAGE", ".htm": "WEB PAGE", ".docx": "WORD"}
 INBOX_DIRS = [os.path.join(HOME, "Downloads"), os.path.join(HOME, "Desktop")]
 if IS_ANDROID:            # where Android's browser saves: the phone's own Download folder (Termux reaches it through ~/storage)
@@ -15027,30 +15065,45 @@ class UI:
         items = plant_items()
         plant_models_default(items, cap)
         for it in items: it["there"] = 0
-        G = 1024**3; sys_gb = 0
+        G = 1024**3; sys_gb = 0; sys_max = 0; start = False
+        lay = [("head", "", f"{human(cap)} DRIVE  -  what should Windows and Mac users see?"),
+               ("start", "", "  SPUD + a small 'SPUD-START' drive (recommended)"),
+               ("info", "", "      Windows and Macs see a 1 GB drive with the welcome page (how to start SPUD, step by"),
+               ("info", "", "      step) and the notes as a PDF to read right away. Everything else stays in Linux's"),
+               ("info", "", "      sturdier format, which survives being yanked out mid-copy.")]
         if cap >= 150 * G:
-            r = self.choose("Fresh SPUD  -  how to lay out the drive", [
-                ("head", "", f"{human(cap)} DRIVE  -  Windows can read it too?"),
-                ("split", "", "  Split (recommended): SPUD system + a 'SPUD' drive Windows can read"),
-                ("info", "", "      books, archives, maps and AI models go on the Windows part: open the PDFs, read the"),
-                ("info", "", "      archives with Kiwix, load the models in LM Studio. SPUD uses the same files."),
-                ("all", "", "  All Linux: one big part (Windows can't read it)")], "Up/Down select   Enter pick   Esc cancel", {})
-            if not r: return
-            if r[0] == "split": sys_gb = 128 if cap >= 400 * G else 64
+            lay += [("info", "", ""),
+                    ("split", "", "  Split: SPUD + a big 'SPUD' drive Windows can read  (for giving away)"),
+                    ("info", "", "      books, archives, maps and AI models go on the Windows part, for someone who may never"),
+                    ("info", "", "      boot it (a locked work laptop, a newer Mac): PDFs open, archives in Kiwix, models in")]
+            lay += [("info", "", "      LM Studio. SPUD uses the same files. Less sturdy if pulled out while writing.")]
+        lay += [("info", "", ""), ("all", "", "  All Linux: nothing for Windows or Macs at all")]
+        r = self.choose("Fresh SPUD  -  how to lay out the drive", lay, "Up/Down select   Enter pick   Esc cancel", {})
+        if not r: return
+        if r[0] == "split": sys_max = 128 if cap >= 400 * G else 64
+        start = r[0] == "start"
         st = {}
         while True:
             on = [i for i in items if i["on"]]
             need = sysz + sum(i["size"] for i in on)
-            if sys_gb:
+            why = ""
+            if sys_max:
                 sys_need = sysz + sum(sum(du(s_) for s_, r_ in i["pairs"] if not on_share(r_)) for i in on)
+                # The system part only needs what goes on it plus room to grow (updates, new programs): the rest of
+                # the drive goes to the Windows-readable part, where the big things live. (A fixed 64 GB system part
+                # used to leave the big part short on a 256 GB drive while the system part sat mostly empty.)
+                sys_gb = int(min(sys_max, max(32, -(-sys_need // G) + 16)))
                 share_room = cap - (1 + sys_gb) * G - G
                 room = share_room + sys_gb * G
                 # exFAT gives every file whole 128 KB blocks, and a little goes to its tables: keep 2% spare there
                 fits = sys_need <= sys_gb * G - 4 * G and (need - sys_need) * 1.02 <= share_room
+                if not fits:
+                    why = (f"  system part over by {human(sys_need - (sys_gb * G - 4 * G))}" if sys_need > sys_gb * G - 4 * G
+                           else f"  big-files part over by {human((need - sys_need) * 1.02 - share_room)}")
             else:
-                room = cap - 1.1 * 1024**3 - 2 * 1024**3             # boot partition, and room to breathe
+                room = cap - 1.1 * 1024**3 - 2 * 1024**3 - (G if start else 0)   # boot, SPUD-START, room to breathe
                 fits = need <= room
-            rows = [("go", "", "  >> ERASE THE DRIVE AND MAKE THE SPUD" if fits else "  >> TOO BIG: untick something below"),
+            rows = [("go", "", "  >> ERASE THE DRIVE AND MAKE THE SPUD" if fits else "  >> TOO BIG: untick something below" + why),
                     ("best", "", f"  >> PICK FOR ME: the best fit for this {human(cap)} drive, or a smaller SPUD"),
                     ("sizes", "", "  >> What fits on what (16 GB to 512 GB)"),
                     ("info", "", f"     System (always): {human(sysz)}.  Drive: {human(cap)}."), ("info", "", "")]
@@ -15072,7 +15125,7 @@ class UI:
                 plant_best(items, b[0], mobile=b[1])
                 for _ in range(40):                       # split drives: make sure the system part also fits
                     on = [i for i in items if i["on"]]
-                    if not sys_gb or sysz + sum(sum(du(s_) for s_, r_ in i["pairs"] if not on_share(r_)) for i in on) <= sys_gb * G - 4 * G: break
+                    if not sys_max or sysz + sum(sum(du(s_) for s_, r_ in i["pairs"] if not on_share(r_)) for i in on) <= sys_max * G - 4 * G: break
                     drop = max((i for i in on if plant_prio(i)), key=lambda i: (plant_prio(i), i["size"]), default=None)
                     if not drop: break
                     drop["on"] = False
@@ -15107,9 +15160,10 @@ class UI:
             owner = f"{os.getuid()}:{os.getgid()}"
             with open(PLANT_SCRIPT, "w") as f: f.write(plant_script(items, home, owner, share=bool(sys_gb)))
             with open(FRESH_RUN, "w") as f: f.write(FRESH_SCRIPT)
+            sdir = make_start_folder() if start and not sys_gb else ""
             self.run_outside("Making a SPUD box" if box else "Making a fresh SPUD",
-                             ["sudo", "bash", FRESH_RUN, disk["path"], PLANT_SCRIPT, os.path.basename(HOME), owner, str(sys_gb)]
-                             + (["box"] if box else []))
+                             ["sudo", "bash", FRESH_RUN, disk["path"], PLANT_SCRIPT, os.path.basename(HOME), owner, str(sys_gb),
+                              "box" if box else "stick"] + ([sdir] if sdir else []))
             if box:
                 self.status = "SPUD box made (unless the window said otherwise). Shut down, pull the stick, start the computer."
                 return
@@ -18615,10 +18669,58 @@ setTimeout(function(){say(LINES[0]);document.querySelectorAll('#acro span').forE
 </script></body></html>
 """
 
-def welcome_html():
-    """The 'Hi, I'm SPUD!' tour: one self-contained page that opens in any browser (Windows, Mac, phones), no install."""
-    return WELCOME_TEMPLATE.replace("__SPRITE__", json.dumps(SPRITE)).replace(
+WELCOME_WIN_SPLIT = """  <p>Windows can't run SPUD itself, but it can read my books, notes and maps:</p>
+  <ol>
+   <li>Open <b>File Explorer</b> and click the drive called <b>SPUD</b> (where you found this page).</li>
+   <li><b>Documents &gt; Survival Books</b>: hundreds of manuals and guides. Double-click any PDF.</li>
+   <li>The notes (first aid, power, radio, local info) open in Notepad or a browser.</li>
+  </ol>"""
+WELCOME_WIN_START = """  <p>Windows and Macs can't run SPUD itself, and only see this small part of the stick. What's here right now:</p>
+  <ol>
+   <li><b>SPUD-notes-read-now.pdf</b> (next to this page): first aid quick reference, calling for help on the radio,
+       the symptom map, weather, power and repair. Read it now, or print it for the go-bag.</li>
+   <li><b>README-SPUD.txt</b>: the short version of all this.</li>
+  </ol>
+  <p>The books, archives, maps and the rest of the library are on the part only SPUD can open.</p>"""
+
+
+def welcome_html(start=False):
+    """The 'Hi, I'm SPUD!' tour: one self-contained page that opens in any browser (Windows, Mac, phones), no install.
+    start=True: for a fresh SPUD's small SPUD-START part (only the notes PDF is readable there, not the library)."""
+    page = WELCOME_TEMPLATE.replace("__SPRITE__", json.dumps(SPRITE)).replace(
         "__COL__", json.dumps({k: list(v) for k, v in COL_FULL.items()}))
+    if start:
+        page = page.replace(WELCOME_WIN_SPLIT, WELCOME_WIN_START).replace(
+            "open my books and notes straight from this stick", "read my most important notes right now").replace(
+            "Using me from Windows", "Using me from Windows or a Mac")
+    return page
+
+START_README = """SPUD - Survival Pocket Universal Database
+
+This stick is a complete offline survival computer. Windows and Macs only see this small part of it.
+
+1. Open "Open-me-first-SPUD.html": SPUD says hi and shows, step by step, how to start a computer from this stick.
+2. "SPUD-notes-read-now.pdf" has the most important notes (first aid quick reference, calling for help on the
+   radio, symptom map, weather, power, repair) to read right now, or to print.
+
+DON'T FORMAT THIS STICK. If Windows asks "Do you want to format this drive?", click Cancel: the rest of the stick
+is in a format Windows can't read, and formatting would erase SPUD.
+
+Log in on SPUD: spud / spud.   More: https://spudsurvival.github.io/spud/
+"""
+
+
+def make_start_folder():
+    """The files for a fresh SPUD's small 'SPUD-START' part: the welcome tour, the notes as a PDF (never 'my plan':
+    that one's personal), and a plain-text readme. Returns the folder."""
+    d = os.path.join(DATA, "fresh-start")
+    shutil.rmtree(d, ignore_errors=True); os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, WELCOME_NAME), "w") as f: f.write(welcome_html(start=True))
+    with open(os.path.join(d, "README-SPUD.txt"), "w", newline="\r\n") as f: f.write(START_README)
+    try: paper_pdf(os.path.join(d, "SPUD-notes-read-now.pdf"), plan_too=False)
+    except Exception: pass                       # the welcome page alone still does the job
+    return d
+
 
 def place_welcome(folder):
     """Put the tour at the top of a folder (the SPUD drive Windows sees), only rewriting it when SPUD has changed it."""

@@ -65,7 +65,7 @@ your radio is locked out of that channel. **Don't stop: go to the next channel o
 - Save the battery: radio OFF between tries. Try every 15 minutes, and always on the hour
   (people check the radio then).
 - Leave a note at your vehicle: who, when, which way you went.
-- Listen on weather radio (162.400 to 162.550) for news, and on any channel where you hear voices.
+- Listen to local FM and AM radio for emergency alerts (AM travels far at night), and on any channel where you hear voices. Canada's weather radio (162.400 to 162.550) ended in March 2026; only US NOAA stations near the border are left.
 
 ## 6. If you have to leave the radio: the mayday beacon
 

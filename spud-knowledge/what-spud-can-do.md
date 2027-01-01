@@ -29,6 +29,9 @@ Keys in **bold** are what you press on SPUD's main screen. **T** opens Tools.
 - **A computer with an SD card (or a second drive):** C > Use this computer's drive or SD card for storage, then **B** puts the big stuff on it (archives, AI models, maps; books and Media if you say so). After that, every download and sync lands there by itself, like a phone's SD card.
 - **R > P: Program a radio.** Put channels (the AB/BC road channels, or your own list) on a Baofeng, Kenwood and hundreds more with a programming cable, no internet. The cable goes in the SPUD laptop or straight into an Android SPUD tablet with a USB-C adapter. It always reads and backs up the radio first, only fills empty channels, and can put the backup back. Won't read? Push the plug into the radio hard.
 - **T > Field tools > Radio messages and pictures:** send typed messages and pictures through a walkie-talkie like a Baofeng, using the laptop's sound jack as a modem (Fldigi for text, QSSTV for pictures). The walkthrough covers no-cable, half-cable and a full cable made from scrap parts.
+- **RV and camper repair** (SpudNet > Repair, and printable): find the fault by symptom for water heaters (DSI won't light), fridges, furnaces, 12 V power, air conditioners, slides, pumps and generators. Get more > RV and camper repair adds 22 of the makers' own service manuals (73 MB) on the Library's RV and camper shelf.
+- **Canada listen list** (a radio list, ready to write to a radio): 2 m and 70 cm ham simplex with the calling channels, and marine VHF (channel 16 and friends, listen only). The radio guide explains where emergency traffic actually goes in Canada and why the stock antenna holds you back.
+- **Forecast the weather yourself** (SpudNet > Radio, and printable): Canada's weather radio ended in March 2026, so this note shows how to read a barometer, clouds and wind for about a day's warning, plus where official alerts still come from.
 - **T > Field tools > Morse code:** type a message and SPUD beeps it, flashes it on screen, or decodes dots and dashes.
 
 ## Share SPUD with everyone nearby (SpudNet)
@@ -111,7 +114,7 @@ Keys in **bold** are what you press on SPUD's main screen. **T** opens Tools.
 
 - **C, Plant a SPUD:**
   - onto a USB stick that has Linux: adds SPUD (**UPDATE ONLY** just refreshes the programs and notes)
-  - erase a USB stick or drive and make a fresh SPUD that boots any laptop (big drives can be split so Windows reads the files too)
+  - erase a USB stick or drive and make a fresh SPUD that boots any laptop. Pick what Windows and Mac users see: a small SPUD-START drive with the welcome page and the notes as a PDF (recommended), a big split drive with the whole library readable (for giving away to someone who may never boot it), or nothing
   - **borrow room** on this computer's own drive for archives (erases nothing)
   - **make this computer a SPUD box:** erases its drive and it becomes a SPUD, no stick needed
 - **PICK FOR ME** on Plant's list (and **P** in the Wi-Fi update list) asks what size of SPUD you want: all the room on the drive, or as if for a smaller drive (16, 32, 64 GB...). On a phone, the first choice is the **phone and tablet kit**. Plant measures things as they'll really be copied, so it won't run out of room part way. It ticks: SPUD, notes and books first, then first aid and survival, maps and how-to archives, then the biggest Wikipedia that fits, then AI models. Private things and movies are never picked for you. Roughly:
@@ -192,7 +195,7 @@ The **troubleshooting** note covers slow updates, Termux errors, archives that d
   mushroom, a bite or rash, a broken part, and ask about it. The SPUD laptop's AI says what it sees, then SPUD
   searches the library for what it thinks it is and links the pages to check.
 - On the SPUD laptop itself, open SpudNet in a browser (B, or http://localhost/eyes) and pick a picture file.
-- It needs an AI model with its vision file (mmproj...gguf) next to it, like Qwen 3.6 or MedGemma. SPUD loads it
+- It needs an AI model with its vision file (mmproj...gguf) next to it, like Gemma 4 E4B (Get more > AI engine and small models, number 5: it comes with its vision file), Qwen 3.6 or MedGemma. SPUD loads it
   by itself. Phones and tablets with little memory run the AI without its eyes, but can use a laptop's.
 - A photo is never enough to eat a wild plant or mushroom: always check every feature in a book.
 - The photo is used for that one question and isn't kept.
@@ -220,5 +223,5 @@ your Keep Here shelf (Keep Here / Locked ebooks), where it stays on this SPUD an
 - **Print the essentials (Tools):** the paper pack, a PDF of about 30 pages: first aid and the critical numbers, calling for help by radio, the road channel list, the symptom map, mind and heart, field tricks, Morse and signing, and your plan. Print it once while there's power; it's for when every battery is dead.
 - **Mind and heart (SpudNet, Emergency):** first aid for the mind: panic, shock, grief, scared kids, sleep, keeping a group together, and the danger signs that need more help. Breathe with me is a calm breathing guide for panic or a scared child.
 - **Your own folders, with the rule in the name:** **Keep Here** (a shelf in Survival Books, and a folder in Media) never leaves this device: never on SpudNet, never planted unless you tick it, say yes and type YES. **Can Share** goes to a new SPUD only if you tick it when planting, and Plant shows you the files first; it is never shown on SpudNet either. (They used to be called Private and Personal; SPUD renamed them for you.)
-- **Kids: worries and tics (SpudNet, Emergency):** helping an anxious child (the brave ladder, worry time, breathing), and what to do and not do about tics. Get more > Homestead, and Mind and heart adds a Kids shelf with the NIMH, SAMHSA, NINDS and CDC guides.
+- **Kids: worries and tics (SpudNet, Emergency):** helping an anxious child (the brave ladder, worry time, breathing), and what to do and not do about tics. Get more > Homestead, and Mind and heart adds a Kids shelf with the NIMH, SAMHSA and CDC guides.
 - **Power and solar calculator (SpudNet, Power):** list what you run and it works out your daily watt-hours, the battery for your days without sun (lithium or lead-acid, cold warnings), panel watts for your town and month (NASA sun data for Alberta, BC and the world), the controller and inverter, and wire and fuse sizes. Kits for an apartment, a cabin and house essentials. Plus the note Solar and batteries, step by step, and a Power and electricity shelf (Get more > Homestead, and Mind and heart).

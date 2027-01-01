@@ -107,8 +107,6 @@ pdf "https://www.nimh.nih.gov/sites/default/files/documents/health/publications/
     "Children and Mental Health - Is This Just a Stage (NIMH)" "$K"
 pdf "https://hazards.colorado.edu/uploads/freeform/sma12-4732.pdf" \
     "Tips for Talking With and Helping Children Cope After a Disaster (SAMHSA)" "$K"
-pdf "https://www.ninds.nih.gov/sites/default/files/2025-05/tourette-syndrome.pdf" \
-    "Tourette Syndrome and Tics - Fact Sheet (NINDS)" "$K"
 pdf "https://stacks.cdc.gov/view/cdc/55585/cdc_55585_DS1.pdf" \
     "Tics and Tourette Syndrome - What Parents Should Know (CDC)" "$K"
 

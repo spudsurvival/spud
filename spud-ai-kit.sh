@@ -14,6 +14,8 @@
 #    - Huihui Qwen3.5 9B abliterated  (5.6 GB)  for 16 GB RAM laptops and 8 GB graphics cards
 #    - Huihui Qwen3.5 2B abliterated  (1.3 GB)  comes by default (Enter), for 4 GB RAM machines
 #    - Qwen3.5 0.8B, 8-bit            (0.8 GB)  comes by default (Enter), for phones and tablets (fits beside Android in 4 GB)
+# 4. Optional, only if picked: Google Gemma 4 E4B (5.3 GB + 1 GB eyes) for other languages and photos
+#    (16 GB laptops or an 8 GB graphics card; it keeps Google's refusals, unlike the ones above)
 #
 # Safe to run again: finished downloads are skipped, half-finished ones resume.
 set -uo pipefail
@@ -44,8 +46,9 @@ CAT=(
   "mradermacher/Huihui-Qwen3.5-2B-abliterated-i1-GGUF Huihui-Qwen3.5-2B-abliterated.i1-Q4_K_M.gguf 1200000000|2B (1.2 GB): 4 GB laptops, 6-8 GB phones. Good everyday answers."
   "mradermacher/Huihui-Qwen3.5-4B-abliterated-i1-GGUF Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf 2600000000|4B (2.6 GB): 8 GB laptops (no graphics card needed). Noticeably smarter."
   "mradermacher/Huihui-Qwen3.5-9B-abliterated-i1-GGUF Huihui-Qwen3.5-9B-abliterated.i1-Q4_K_M.gguf 5500000000|9B (5.5 GB): 16 GB laptops, or a graphics card with 8 GB. The best of these."
+  "lmstudio-community/gemma-4-E4B-it-GGUF gemma-4-E4B-it-Q4_K_M.gguf 5200000000 gemma-4-E4B mmproj-gemma-4-E4B-it-BF16.gguf 950000000|Gemma 4 E4B (6.3 GB with its eyes): best for other languages and photos. 16 GB laptops or 8 GB graphics card. Keeps Google's refusals. Only if picked."
 )
-SIZES=(1 2 3 6)          # GB each, rounded up, for the space check
+SIZES=(1 2 3 6 7)        # GB each, rounded up, for the space check
 if [ "$ANDROID" = yes ]; then
   if [ "$RAM_GB" -le 5 ]; then REC="1"; elif [ "$RAM_GB" -le 11 ]; then REC="2 1"; else REC="3 1"; fi
   WHAT="this phone/tablet: ${RAM_GB} GB of memory"
@@ -60,14 +63,14 @@ say "Picking AI models for $WHAT"
 echo "An AI model is the 'brain' SPUD's Ask uses. Bigger is smarter but needs more memory and is slower."
 echo "SPUD answers from your library either way; the model just puts it in plain words."
 echo
-for i in 1 2 3 4; do
+for i in 1 2 3 4 5; do
   mark="   "; case " $REC " in *" $i "*) mark=" ->";; esac
   echo "$mark $i. ${CAT[$((i-1))]#*|}"
 done
 echo
 echo "  -> = recommended here (the 0.8B is included so this SPUD can hand it to phones on SpudNet)."
-read -rp "Press Enter for the recommended ones, or type numbers (like: 2 3), or A for all four: " pick
-case "$pick" in "") PICK="$REC" ;; [Aa]*) PICK="1 2 3 4" ;; *) PICK=$(echo "$pick" | tr -c '1234\n' ' ') ;; esac
+read -rp "Press Enter for the recommended ones, or type numbers (like: 2 3), or A for all five: " pick
+case "$pick" in "") PICK="$REC" ;; [Aa]*) PICK="1 2 3 4 5" ;; *) PICK=$(echo "$pick" | tr -c '12345\n' ' ') ;; esac
 [ -n "$(echo "$PICK" | tr -d ' ')" ] || { echo "(Didn't catch that: taking the recommended ones.)"; PICK="$REC"; }
 NEED=1; for i in $PICK; do NEED=$(( NEED + ${SIZES[$((i-1))]} )); done
 FREE_GB=$(df -P -k "$HOME" | tail -1 | awk '{printf "%d", $4/1048576}')
@@ -122,22 +125,27 @@ AWAKE=(); command -v systemd-inhibit >/dev/null && [ "$ANDROID" = no ] && AWAKE=
 command -v termux-wake-lock >/dev/null && termux-wake-lock
 for i in $PICK; do
   entry="${CAT[$((i-1))]%%|*}"
-  read -r repo file minsize <<<"$entry"
-  dest="$MODELS/$file"
-  if [ -f "$dest" ] && [ "$(stat -c %s "$dest")" -ge "$minsize" ]; then
-    echo "Already have $file"; continue
-  fi
-  echo "Downloading $file"
-  if ${AWAKE[@]+"${AWAKE[@]}"} \
-       curl -fL -C - --progress-bar -o "$dest.part" "$HF/$repo/resolve/main/$file"; then
-    mv "$dest.part" "$dest"
-  else
-    warn "$file did not finish. Run this script again to resume."
-  fi
+  read -r repo file minsize sub extra extrasize <<<"$entry"
+  dir="$MODELS"; [ -n "${sub:-}" ] && dir="$MODELS/$sub"     # a model with eyes gets its own folder, so SPUD pairs them
+  mkdir -p "$dir"
+  for pair in "$file $minsize" ${extra:+"$extra $extrasize"}; do
+    read -r f min <<<"$pair"
+    dest="$dir/$f"
+    if [ -f "$dest" ] && [ "$(stat -c %s "$dest")" -ge "$min" ]; then
+      echo "Already have $f"; continue
+    fi
+    echo "Downloading $f"
+    if ${AWAKE[@]+"${AWAKE[@]}"} \
+         curl -fL -C - --progress-bar -o "$dest.part" "$HF/$repo/resolve/main/$f"; then
+      mv "$dest.part" "$dest"
+    else
+      warn "$f did not finish. Run this script again to resume."
+    fi
+  done
 done
 
 say "Done"
-ls -lh "$MODELS"/*.gguf 2>/dev/null | awk '{print "   " $5 "  " $9}'
+ls -lh "$MODELS"/*.gguf "$MODELS"/*/*.gguf 2>/dev/null | awk '{print "   " $5 "  " $9}'
 [ -x "$VK_DIR/llama-server" ] && echo "   Go-anywhere engine: $(cat "$VK_DIR/VERSION" 2>/dev/null)"
 echo
 echo "Next, in SPUD:"
